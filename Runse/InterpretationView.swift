@@ -174,10 +174,10 @@ struct InterpretationView: View {
 
             if engine.grantPending {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("同声传译还没开通")
+                    Text("实时同传暂时连不上")
                         .font(.headline)
                         .foregroundStyle(.orange)
-                    Text("火山语音控制台 → 语音技术 → 应用管理 → Zhiyin 应用 → 接入能力，勾上“豆包同声传译大模型”，保存后回来点“切回实时同传”。现在先用顺序语音线，功能不受影响。")
+                    Text("实时线路没连上，先用顺序语音线，功能不受影响；点下面的“切回实时同传”可再试。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

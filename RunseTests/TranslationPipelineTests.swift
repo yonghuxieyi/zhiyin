@@ -13,7 +13,6 @@ import XCTest
 /// (primary or fallback) each segment actually hit.
 @MainActor
 final class TranslationPipelineTests: XCTestCase {
-
     private let primary = ProviderProfile.defaultDeepSeek()
     private let fallback = ProviderProfile.qwenMTFlash()
     private let fakeKey = "test-key"
@@ -73,7 +72,7 @@ final class TranslationPipelineTests: XCTestCase {
         XCTAssertFalse(outcome.isComplete)
         XCTAssertEqual(outcome.failedSegmentIndex, 0)
         XCTAssertTrue(outcome.results.isEmpty)
-        if case .invalidStatus(let code, _, _)? = outcome.error as? LLMProviderError {
+        if case let .invalidStatus(code, _, _)? = outcome.error as? LLMProviderError {
             XCTAssertEqual(code, 401)
         } else {
             XCTFail("expected invalidStatus(401), got \(String(describing: outcome.error))")
@@ -94,7 +93,7 @@ final class TranslationPipelineTests: XCTestCase {
 
         XCTAssertFalse(outcome.isComplete)
         XCTAssertEqual(outcome.failedSegmentIndex, 0)
-        if case .invalidStatus(let code, _, _)? = outcome.error as? LLMProviderError {
+        if case let .invalidStatus(code, _, _)? = outcome.error as? LLMProviderError {
             XCTAssertEqual(code, 402)
         } else {
             XCTFail("expected invalidStatus(402), got \(String(describing: outcome.error))")
@@ -115,7 +114,7 @@ final class TranslationPipelineTests: XCTestCase {
             ) { _, _ in }
             XCTFail("expected translate to throw")
         } catch {
-            if case .invalidStatus(let code, _, _)? = error as? LLMProviderError {
+            if case let .invalidStatus(code, _, _)? = error as? LLMProviderError {
                 XCTAssertEqual(code, 401)
             } else {
                 XCTFail("expected invalidStatus(401), got \(error)")
@@ -127,18 +126,19 @@ final class TranslationPipelineTests: XCTestCase {
 
     func testFallbackOn500AndUsageSplitByModel() async throws {
         // Primary: first call succeeds, later calls fail 500 (the
-        // client retries those internally 3 times, then the pipeline
-        // falls back once). Fallback: always succeeds.
+        // client attempts those 3 times in total, first try + 2
+        // retries, then the pipeline falls back once). Fallback:
+        // always succeeds.
         let primaryCalls = RequestCounter()
         StubURLProtocol.setHandler { request in
             if StubURLProtocol.model(of: request) == "qwen-mt-flash" {
                 return StubURLProtocol.StubResponse(statusCode: 200, body: StubURLProtocol.sseBody(chunks: [
-                    StubURLProtocol.sseChunk(content: "World", usage: ["prompt_tokens": 20, "completion_tokens": 10, "total_tokens": 30])
+                    StubURLProtocol.sseChunk(content: "World", usage: ["prompt_tokens": 20, "completion_tokens": 10, "total_tokens": 30]),
                 ]))
             }
             if primaryCalls.next() == 1 {
                 return StubURLProtocol.StubResponse(statusCode: 200, body: StubURLProtocol.sseBody(chunks: [
-                    StubURLProtocol.sseChunk(content: "Hello", usage: ["prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15])
+                    StubURLProtocol.sseChunk(content: "Hello", usage: ["prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15]),
                 ]))
             }
             return StubURLProtocol.StubResponse(statusCode: 500)
@@ -175,7 +175,7 @@ final class TranslationPipelineTests: XCTestCase {
         // and, with no fallback configured, the run stops there.
         StubURLProtocol.setHandler { _ in
             StubURLProtocol.StubResponse(statusCode: 200, body: StubURLProtocol.sseBody(chunks: [
-                StubURLProtocol.sseChunk(reasoning: "let me think this through")
+                StubURLProtocol.sseChunk(reasoning: "let me think this through"),
             ]))
         }
         let pipeline = TranslationPipeline()
@@ -196,11 +196,11 @@ final class TranslationPipelineTests: XCTestCase {
         StubURLProtocol.setHandler { request in
             if StubURLProtocol.model(of: request) == "qwen-mt-flash" {
                 return StubURLProtocol.StubResponse(statusCode: 200, body: StubURLProtocol.sseBody(chunks: [
-                    StubURLProtocol.sseChunk(content: "World")
+                    StubURLProtocol.sseChunk(content: "World"),
                 ]))
             }
             return StubURLProtocol.StubResponse(statusCode: 200, body: StubURLProtocol.sseBody(chunks: [
-                StubURLProtocol.sseChunk(reasoning: "let me think this through")
+                StubURLProtocol.sseChunk(reasoning: "let me think this through"),
             ]))
         }
         let pipeline = TranslationPipeline()
@@ -225,11 +225,11 @@ final class TranslationPipelineTests: XCTestCase {
         StubURLProtocol.setHandler { _ in
             if calls.next() == 1 {
                 return StubURLProtocol.StubResponse(statusCode: 200, body: StubURLProtocol.sseBody(chunks: [
-                    StubURLProtocol.sseChunk(content: "Hello", usage: ["prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2])
+                    StubURLProtocol.sseChunk(content: "Hello", usage: ["prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2]),
                 ]))
             }
             return StubURLProtocol.StubResponse(statusCode: 200, body: StubURLProtocol.sseBody(chunks: [
-                StubURLProtocol.sseChunk(content: "World")
+                StubURLProtocol.sseChunk(content: "World"),
             ]), delay: 5)
         }
         let pipeline = TranslationPipeline()
@@ -242,13 +242,15 @@ final class TranslationPipelineTests: XCTestCase {
         // Wait until segment 0 is delivered and segment 1 is in
         // flight, then cancel.
         let deadline = Date().addingTimeInterval(4)
-        while !(updates.contains(where: { $0 == (0, "Hello") })
-                && StubURLProtocol.loggedRequests().count >= 2)
-                && Date() < deadline {
+        while !updates.contains(where: { $0 == (0, "Hello") })
+            || StubURLProtocol.loggedRequests().count < 2,
+            Date() < deadline
+        {
             try await Task.sleep(for: .milliseconds(50))
         }
         guard updates.contains(where: { $0 == (0, "Hello") }),
-              StubURLProtocol.loggedRequests().count >= 2 else {
+            StubURLProtocol.loggedRequests().count >= 2
+        else {
             task.cancel()
             _ = try? await task.value
             return XCTFail("segment 0 did not finish and segment 1 did not start before the deadline")
@@ -271,7 +273,7 @@ final class TranslationPipelineTests: XCTestCase {
     func testBlankSegmentsPassThroughWithoutNetwork() async throws {
         StubURLProtocol.setHandler { _ in
             StubURLProtocol.StubResponse(statusCode: 200, body: StubURLProtocol.sseBody(chunks: [
-                StubURLProtocol.sseChunk(content: "Hello")
+                StubURLProtocol.sseChunk(content: "Hello"),
             ]))
         }
         let pipeline = TranslationPipeline()
@@ -293,11 +295,10 @@ final class TranslationPipelineTests: XCTestCase {
 /// Answers canned responses for every URLSession.shared request
 /// while a test runs. Registered in setUp, removed in tearDown.
 private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
-
     struct StubResponse {
         var statusCode: Int
         var headers: [String: String] = [:]
-        var body: Data = Data()
+        var body = Data()
         /// Seconds to wait before answering (cancellation tests).
         var delay: TimeInterval = 0
     }
@@ -377,7 +378,9 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     /// One SSE stream: a "data: {...}" line per chunk, then [DONE].
     static func sseBody(chunks: [String]) -> Data {
         var text = ""
-        for chunk in chunks { text += "data: \(chunk)\n\n" }
+        for chunk in chunks {
+            text += "data: \(chunk)\n\n"
+        }
         text += "data: [DONE]\n\n"
         return Data(text.utf8)
     }
@@ -386,23 +389,31 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     /// optionally carrying a usage block.
     static func sseChunk(content: String? = nil, reasoning: String? = nil, usage: [String: Int]? = nil) -> String {
         var delta: [String: Any] = [:]
-        if let content { delta["content"] = content }
-        if let reasoning { delta["reasoning_content"] = reasoning }
+        if let content {
+            delta["content"] = content
+        }
+        if let reasoning {
+            delta["reasoning_content"] = reasoning
+        }
         var chunk: [String: Any] = [
             "id": "test",
             "model": "deepseek-flash",
-            "choices": [["delta": delta]]
+            "choices": [["delta": delta]],
         ]
-        if let usage { chunk["usage"] = usage }
+        if let usage {
+            chunk["usage"] = usage
+        }
         let data = try! JSONSerialization.data(withJSONObject: chunk, options: [])
         return String(data: data, encoding: .utf8)!
     }
 
-    override class func canInit(with request: URLRequest) -> Bool {
+    override class func canInit(with _: URLRequest) -> Bool {
         stateLock.withLock { handler != nil }
     }
 
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
 
     private let instanceLock = NSLock()
     private var cancelled = false
@@ -419,13 +430,19 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         let stub = currentHandler(stubRequest)
         DispatchQueue.global().async { [weak self] in
             guard let self else { return }
-            if stub.delay > 0 { Thread.sleep(forTimeInterval: stub.delay) }
+            if stub.delay > 0 {
+                Thread.sleep(forTimeInterval: stub.delay)
+            }
             let isCancelled = self.instanceLock.withLock { self.cancelled }
-            guard !isCancelled else { return }
-            guard let url = stubRequest.url,
-                  let response = HTTPURLResponse(url: url, statusCode: stub.statusCode, httpVersion: "HTTP/1.1", headerFields: stub.headers) else { return }
+            guard !isCancelled,
+                  let url = stubRequest.url,
+                  let response = HTTPURLResponse(url: url, statusCode: stub.statusCode, httpVersion: "HTTP/1.1", headerFields: stub.headers) else {
+                return
+            }
             self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            if !stub.body.isEmpty { self.client?.urlProtocol(self, didLoad: stub.body) }
+            if !stub.body.isEmpty {
+                self.client?.urlProtocol(self, didLoad: stub.body)
+            }
             self.client?.urlProtocolDidFinishLoading(self)
         }
     }

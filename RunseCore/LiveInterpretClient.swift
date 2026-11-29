@@ -7,13 +7,10 @@ import Foundation
 /// (Response events carry the current text, End events carry the
 /// settled text — a corrected re-speak replaces, never appends).
 ///
-/// Verified 2026-11-25 from this VM: the handshake reaches the
-/// gateway with the voice-console AppID + Access Token, but the
-/// Zhiyin application has no grant for `volc.service_type.10053`
-/// (HTTP 403 "requested resource not granted"). The client is
-/// complete and fixture-tested; end-to-end audio only flows after
-/// the service is enabled for the Zhiyin app in the voice console.
-/// Until then the engine shows a "待开通" banner with the steps.
+/// Verified 2026-11-29 from this VM: the handshake returns HTTP 101
+/// Switching Protocols. The HTTP 403 on 2026-11-25 was the grant not
+/// having taken effect yet. The client is complete and fixture-tested;
+/// end-to-end audio still awaits real-device verification.
 public actor LiveInterpretClient {
     public enum ClientError: Error, LocalizedError {
         case notConfigured
