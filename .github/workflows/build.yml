@@ -12,6 +12,9 @@
 # - Live/network tests are skipped: PinyinLiveTests needs a DeepSeek key,
 #   and the UI tests need one too (see ZHIYIN_TEST_API_KEY /
 #   /tmp/zhiyin-deepseek.key in those tests).
+# - Two cheap guardrails (review S1): swiftformat --lint (advisory for
+#   now, see the step) and a gitleaks secret scan (blocking). No
+#   dependency scan: the project has zero third-party dependencies.
 # - The IPA is built for a generic iOS device (not the simulator), so the
 #   unsigned .app inside is installable on a real phone via SideStore.
 #   It is unsigned on purpose: signing happens on the phone with the
@@ -38,6 +41,26 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+
+      # S1: 格式检查与密钥扫描（妹妹审查报告 S1）。
+      # swiftformat 只做提醒、不拦构建：仓库从没按 swiftformat
+      # 格式化过，--lint 直接拦会把历史遗留的格式漂移全算成失败。
+      # 等哪天单独跑一次 `swiftformat .` 全量格式化后，再去掉
+      # continue-on-error 改成硬门禁。
+      - name: Format check (swiftformat --lint, advisory)
+        continue-on-error: true
+        run: |
+          brew install swiftformat
+          swiftformat --lint .
+
+      # gitleaks 只扫当前工作区文件（--no-git），不扫全历史：历史
+      # 已单独扫过、0 真密钥；新推的密钥一定在当前文件里，扫工作
+      # 区就够了，历史里的测试假数据也不会误拦以后的构建。
+      # 扫出东西就失败，拦住带密钥的提交。
+      - name: Secret scan (gitleaks)
+        run: |
+          brew install gitleaks
+          gitleaks detect --no-git --verbose
 
       - name: Select Xcode 26
         run: |
