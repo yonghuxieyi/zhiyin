@@ -11,7 +11,8 @@ import XCTest
 /// from a config file or baked into the repo.
 ///
 /// NOTE: The resolved key is never logged, asserted on, or otherwise echoed
-/// in test output — only the model's response text is printed.
+/// in test output — and the model's response text is only asserted on,
+/// never printed (N2).
 ///
 /// Run with:
 ///   xcodebuild test -scheme Zhiyin \
@@ -39,10 +40,8 @@ final class PinyinLiveTests: XCTestCase {
         )
 
         let response = try await HTTPProviderClient(profile: profile, apiKey: apiKey).complete(request)
-        // Safe to print: this is the pinyin output, not the key. Do NOT print
-        // `apiKey` or include it in any XCAssert message — XCTest writes
-        // assertion failure strings into test logs.
-        print("Pinyin live response: \(response.text)")
+        // Do NOT print `apiKey` or the raw response — XCTest writes
+        // assertion failure strings into test logs (N2).
         let text = response.text.lowercased()
 
         XCTAssertFalse(text.contains("你"), "Response still contains source Han characters: \(response.text)")

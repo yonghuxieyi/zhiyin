@@ -32,29 +32,29 @@ struct ZhiyinApp: App {
             }
             return created
         } catch {
-            let backupURL = try Bootstrap.backupDatabase()
+            // Back the old database up before rebuilding; the backup is
+            // kept for the user under Zhiyin/Backups. No log line here
+            // (N1: no print() in shipped code).
+            _ = try Bootstrap.backupDatabase()
             let created = try Bootstrap.modelContainer()
             Task { @MainActor in
                 Self.seedOrRecord(context: created.mainContext)
             }
-            // The backup is kept for the user; note it in the log
-            // rather than surfacing a scary error.
-            print("Zhiyin: database rebuilt, old copy kept at \(backupURL.path)")
             return created
         }
     }
 
     /// S25: seed the defaults, but never swallow a failure again.
-    /// A failure is logged and recorded for Settings (see
+    /// A failure is recorded for Settings (see
     /// BootstrapSeedStatus); the next launch retries, because
-    /// seeding is insert-only.
+    /// seeding is insert-only. (N1: no print() here — the record
+    /// in Settings is the log.)
     @MainActor
     private static func seedOrRecord(context: ModelContext) {
         do {
             try Bootstrap.seedDefaultsIfNeeded(context: context)
             BootstrapSeedStatus.clear()
         } catch {
-            print("Zhiyin: seeding defaults failed: \(error)")
             BootstrapSeedStatus.record(error.localizedDescription)
         }
     }
