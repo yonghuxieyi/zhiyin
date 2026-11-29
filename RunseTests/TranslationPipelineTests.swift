@@ -159,7 +159,7 @@ final class TranslationPipelineTests: XCTestCase {
         XCTAssertEqual(pipeline.lastUsage["total_tokens"] ?? -1, 45)
         XCTAssertEqual(pipeline.lastUsageByModel["deepseek-flash"]?["total_tokens"] ?? -1, 15)
         XCTAssertEqual(pipeline.lastUsageByModel["qwen-mt-flash"]?["total_tokens"] ?? -1, 30)
-        // The client retried the 500 three times, then one fallback call.
+        // The client attempted the 500 three times in total (first try + 2 retries), then one fallback call.
         XCTAssertEqual(
             StubURLProtocol.loggedModels(),
             ["deepseek-flash", "deepseek-flash", "deepseek-flash", "deepseek-flash", "qwen-mt-flash"]
@@ -233,8 +233,8 @@ final class TranslationPipelineTests: XCTestCase {
             ]), delay: 5)
         }
         let pipeline = TranslationPipeline()
-        let task = Task {
-            try await pipeline.translatePartial(
+        let task = Task { @MainActor in
+            _ = try await pipeline.translatePartial(
                 segments: ["你好", "世界"], profile: primary, apiKey: fakeKey,
                 targetLanguage: "English", template: template, glossary: []
             ) { index, partial in self.updates.append((index, partial)) }
@@ -365,8 +365,8 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
 
     override func startLoading() {
         let stubRequest = request
-        stateLock.withLock { requests.append(stubRequest) }
-        let currentHandler = stateLock.withLock { handler }
+        StubURLProtocol.stateLock.withLock { StubURLProtocol.requests.append(stubRequest) }
+        let currentHandler = StubURLProtocol.stateLock.withLock { StubURLProtocol.handler }
         guard let currentHandler else { return }
         let stub = currentHandler(stubRequest)
         DispatchQueue.global().async { [weak self] in
