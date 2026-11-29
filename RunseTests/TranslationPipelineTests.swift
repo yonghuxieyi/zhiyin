@@ -305,13 +305,16 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     private static let stateLock = NSLock()
     private nonisolated(unsafe) static var handler: ((URLRequest) -> StubResponse)?
     private nonisolated(unsafe) static var requests: [URLRequest] = []
+    /// Model parsed from each logged request's body, in the same
+    /// order as `requests` (nil when the body carried no model).
+    private nonisolated(unsafe) static var models: [String?] = []
 
     static func setHandler(_ newHandler: ((URLRequest) -> StubResponse)?) {
         stateLock.withLock { handler = newHandler }
     }
 
     static func reset() {
-        stateLock.withLock { handler = nil; requests = [] }
+        stateLock.withLock { handler = nil; requests = []; models = [] }
     }
 
     static func loggedRequests() -> [URLRequest] {
@@ -319,13 +322,54 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     static func loggedModels() -> [String] {
-        loggedRequests().compactMap { model(of: $0) }
+        stateLock.withLock { models.compactMap { $0 } }
     }
 
     /// The "model" field of the request JSON body — tells primary
     /// (deepseek-flash) apart from fallback (qwen-mt-flash).
+    /// The model is captured in startLoading() when the request is
+    /// logged, because URLSession turns httpBody into httpBodyStream
+    /// when it builds the task, so reading httpBody afterwards is
+    /// always nil. Handlers run synchronously from startLoading()
+    /// right after logging, so the request they receive is the one
+    /// just logged; return the model recorded alongside it.
     static func model(of request: URLRequest) -> String? {
-        guard let body = request.httpBody,
+        stateLock.withLock {
+            if let last = requests.last, last == request {
+                return models.last.flatMap { $0 }
+            }
+            return model(from: bodyData(of: request))
+        }
+    }
+
+    /// The request body, read once. Prefers httpBody; when
+    /// URLSession has already converted it to httpBodyStream, drains
+    /// the stream instead. The stub never forwards the request, so
+    /// draining the stream has no side effect.
+    private static func bodyData(of request: URLRequest) -> Data? {
+        if let body = request.httpBody {
+            return body
+        }
+        guard let stream = request.httpBodyStream else {
+            return nil
+        }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let read = stream.read(&buffer, maxLength: buffer.count)
+            if read <= 0 {
+                break
+            }
+            data.append(buffer, count: read)
+        }
+        return data
+    }
+
+    /// The "model" field of a JSON request body, if any.
+    private static func model(from body: Data?) -> String? {
+        guard let body,
               let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return nil }
         return json["model"] as? String
     }
@@ -365,7 +409,11 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
 
     override func startLoading() {
         let stubRequest = request
-        StubURLProtocol.stateLock.withLock { StubURLProtocol.requests.append(stubRequest) }
+        let model = StubURLProtocol.model(from: StubURLProtocol.bodyData(of: stubRequest))
+        StubURLProtocol.stateLock.withLock {
+            StubURLProtocol.requests.append(stubRequest)
+            StubURLProtocol.models.append(model)
+        }
         let currentHandler = StubURLProtocol.stateLock.withLock { StubURLProtocol.handler }
         guard let currentHandler else { return }
         let stub = currentHandler(stubRequest)
