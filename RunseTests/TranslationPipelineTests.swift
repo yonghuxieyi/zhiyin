@@ -249,7 +249,7 @@ final class TranslationPipelineTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(50))
         }
         guard updates.contains(where: { $0 == (0, "Hello") }),
-            StubURLProtocol.loggedRequests().count >= 2
+        StubURLProtocol.loggedRequests().count >= 2
         else {
             task.cancel()
             _ = try? await task.value
@@ -436,7 +436,9 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
             let isCancelled = self.instanceLock.withLock { self.cancelled }
             guard !isCancelled,
                   let url = stubRequest.url,
-                  let response = HTTPURLResponse(url: url, statusCode: stub.statusCode, httpVersion: "HTTP/1.1", headerFields: stub.headers) else {
+                  let response = HTTPURLResponse(url: url, statusCode: stub.statusCode, httpVersion: "HTTP/1.1", headerFields: stub.headers)
+            else
+            {
                 return
             }
             self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
