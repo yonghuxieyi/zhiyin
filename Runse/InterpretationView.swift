@@ -255,7 +255,7 @@ struct InterpretationView: View {
             asrRemainingRow
             ttsRemainingRow
             balanceRow
-            Text("识别 20 小时、合成 20000 字试用到 2027-05-25；超量按量后付费，余额不足会停。")
+            Text("最后一次记录（2026-11-25）：识别 20 小时、合成 20000 字试用到 2027-05-25；超量按量后付费，余额不足会停。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
