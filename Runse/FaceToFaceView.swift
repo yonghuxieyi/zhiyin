@@ -32,6 +32,10 @@ enum FaceSide: String {
 
 struct FaceToFaceView: View {
     @Environment(\.modelContext) private var modelContext
+    /// FF4: the pill nav hides in face-to-face mode (like the
+    /// document page, which flips PillNavState on appear /
+    /// disappear) and comes back in single mode / on leaving.
+    @EnvironmentObject private var pillNavState: PillNavState
     @Query(sort: \ProviderProfile.name) private var profiles: [ProviderProfile]
     @Query(sort: \PromptTemplate.name) private var templates: [PromptTemplate]
     @Query(sort: \GlossaryEntry.sourceTerm) private var glossaryEntries: [GlossaryEntry]
@@ -128,6 +132,12 @@ struct FaceToFaceView: View {
     @State private var pendingTranscript: String?
     @State private var pendingSide: FaceSide?
     private let settings = SettingsStore()
+    /// FF2/FF3: which language each bubble shows big — the
+    /// preview's top bubble is Chinese, the bottom one English;
+    /// the divider swap button swaps them (like the preview demo,
+    /// which swaps the two language labels).
+    @State private var topBubbleLanguage: TextLanguage = .chinese
+    @State private var bottomBubbleLanguage: TextLanguage = .english
 
     private var latestTurn: FaceTurn? { turns.last }
 
@@ -222,7 +232,10 @@ struct FaceToFaceView: View {
         }
         // Item 8: switching single / face-to-face ends a continuous
         // session — its controls live on the mic of the current mode.
-        .onChange(of: isSingleMode) { _, _ in
+        .onChange(of: isSingleMode) { _, isSingle in
+            // FF4: the pill nav hides in face-to-face mode and
+            // comes back in single mode.
+            pillNavState.isHidden = !isSingle
             if isContinuousMode {
                 Task { await stopContinuousMode() }
             }
@@ -234,6 +247,8 @@ struct FaceToFaceView: View {
         .onChange(of: playTranslationEnabled) { _, value in settings.conversationPlayTranslation = value }
         .onChange(of: autoTranslateEnabled) { _, value in settings.conversationAutoTranslate = value }
         .onChange(of: detectLanguageEnabled) { _, value in settings.conversationDetectLanguage = value }
+        // FF4: entering the page in face-to-face mode hides the pill.
+        .onAppear { pillNavState.isHidden = !isSingleMode }
         .task {
             config = await VolcanoVoiceStore.load()
         }
@@ -255,6 +270,8 @@ struct FaceToFaceView: View {
                 streamingTTSClient = nil
                 Task { await client.disconnect() }
             }
+            // FF4: leaving the page brings the pill nav back.
+            pillNavState.isHidden = false
         }
     }
 
@@ -469,53 +486,77 @@ struct FaceToFaceView: View {
 
     /// Item 7: face-to-face mode — the original split layout
     /// (top half rotated 180° for the person across).
+    /// FF1–FF5 (UI redesign, preview): the top half is the other
+    /// person's — an inverted round mic at the top centre and a
+    /// bubble below it (Chinese big, English small); a divider with
+    /// a centred swap button; the bottom half is mine — a bubble
+    /// (English big, Chinese small) and one forward round mic at
+    /// the bottom centre; the footnote sits at the very bottom.
     private var dualModeView: some View {
         VStack(spacing: 0) {
             // Top half: the person across. Rotated 180° so they read
-            // it upright. Shows the translation big, the original small.
+            // it upright. Code order is bottom-up on screen: the
+            // bubble first (nearest the divider), then the pending
+            // row, a spacer, then the mic last — so the mic lands at
+            // the top centre, nearest the person across, like the
+            // preview.
             ZStack {
                 Color(.systemGray6)
                 VStack(spacing: 12) {
-                    if let display = dualDisplay {
-                        Text(display.translation)
-                            .font(.title2)
-                            .multilineTextAlignment(.center)
-                        Text(display.source)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                        Text(display.speaker == .them ? "你说的" : "对方说的")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                    } else {
-                        Text("面对面")
-                            .font(.title2)
-                        Text("对方点上面的麦克风说话，译文会出现在这里。")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
+                    // FF2: the top bubble, left on screen (trailing
+                    // in code — the half is rotated).
+                    HStack(spacing: 0) {
+                        Spacer().frame(width: 44)
+                        dualBubble(
+                            languageName: topBubbleLanguageName,
+                            main: dualBubbleTexts?.topMain,
+                            sub: dualBubbleTexts?.topSub,
+                            placeholder: "轻点麦克风来说话"
+                        )
                     }
-                    dualMicButton(side: .them)
                     pendingRow(side: .them)
+                    Spacer()
+                    // FF1: the other person's mic, inverted (the
+                    // half is rotated) at the top centre.
+                    dualMicButton(side: .them)
                 }
                 .padding()
             }
             .rotationEffect(.degrees(180))
 
-            Divider()
+            // FF2: the divider carries the swap button centred on
+            // it, like the translate card (item 2).
+            ZStack {
+                Divider()
+                Button {
+                    swapDualLanguages()
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(10)
+                        .background(Color(.tertiarySystemFill), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("互换语种")
+            }
 
-            // Bottom half: me. Shows what I said and the translation.
+            // Bottom half: me.
             ZStack {
                 Color(.systemBackground)
                 VStack(spacing: 12) {
-                    if let display = dualDisplay {
-                        Text(display.source)
-                            .font(.title3)
-                            .multilineTextAlignment(.center)
-                        Text(display.translation)
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
+                    // FF3: the bottom bubble, right on screen.
+                    HStack(spacing: 0) {
+                        Spacer().frame(width: 44)
+                        dualBubble(
+                            languageName: bottomBubbleLanguageName,
+                            main: dualBubbleTexts?.bottomMain,
+                            sub: dualBubbleTexts?.bottomSub,
+                            placeholder: "Tap mic to speak"
+                        )
+                    }
+                    // Live transcript / draft while speaking.
+                    if dualDisplay != nil {
                         if isContinuousMode {
                             if !interpretEngine.liveDraftSource.isEmpty {
                                 Text(interpretEngine.liveDraftSource)
@@ -527,22 +568,15 @@ struct FaceToFaceView: View {
                                 .font(.callout)
                                 .foregroundStyle(.tertiary)
                         }
-                    } else {
-                        Text("点下面的麦克风说话，译文会显示在对面。")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
                     }
-                    HStack(spacing: 16) {
-                        dualMicButton(side: .me)
-                        if isWorking {
-                            Button {
-                                toggleTask?.cancel()
-                            } label: {
-                                Label("取消", systemImage: "xmark.circle")
-                            }
-                            .buttonStyle(.bordered)
-                        }
+                    // FF3: one forward round mic at the bottom
+                    // centre — replay / cancel flank it (same row
+                    // as single mode; the preview shows neither,
+                    // but cancelling a running translation and
+                    // replaying the last one have no other entry
+                    // here, so they stay — see S2).
+                    HStack {
+                        Spacer()
                         Button {
                             Task { await replayLatest() }
                         } label: {
@@ -550,6 +584,20 @@ struct FaceToFaceView: View {
                         }
                         .buttonStyle(.bordered)
                         .disabled(latestTurn == nil || isWorking)
+                        Spacer()
+                        dualMicButton(side: .me)
+                        Spacer()
+                        if isWorking {
+                            Button {
+                                toggleTask?.cancel()
+                            } label: {
+                                Label("取消", systemImage: "xmark.circle")
+                            }
+                            .buttonStyle(.bordered)
+                        } else {
+                            Color.clear.frame(width: 76, height: 36)
+                        }
+                        Spacer()
                     }
                     // Item 11: 自动翻译 off — the finished transcript
                     // for my side waits here with a 翻译 button.
@@ -560,6 +608,13 @@ struct FaceToFaceView: View {
                         continuousWaveform
                     }
                     errorBlock
+                    Spacer()
+                    // FF5: the footnote, above the corner buttons.
+                    Text("手机放两个人中间，上半屏倒过来给对面的人；点右下角 × 退出双人模式回单人。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.bottom, 56)
                 }
                 .padding()
             }
@@ -625,64 +680,167 @@ struct FaceToFaceView: View {
         return nil
     }
 
-    /// Item 9: a face-to-face mic button. Tap starts / stops one-shot
-    /// listening for that side; long-press 1 second enters the
-    /// bidirectional continuous session (21:51: dual is two-way); in
-    /// continuous mode tap pauses / resumes the shared session and
-    /// long-press exits it. (A plain Button cannot take a long-press,
-    /// so this is a label with tap + long-press gestures; the
-    /// disabled look is an opacity, and the tap does nothing.)
+    /// FF2/FF3: the two bubbles' texts for the latest turn — each
+    /// bubble shows its own language big and the other language
+    /// small, like the preview (top bubble Chinese, bottom bubble
+    /// English; the divider swap button swaps the two).
+    private var dualBubbleTexts: (topMain: String, topSub: String, bottomMain: String, bottomSub: String)? {
+        guard let display = dualDisplay else { return nil }
+        let sourceIsChinese = TextLanguage.detect(display.source) == .chinese
+        let chinese = sourceIsChinese ? display.source : display.translation
+        let english = sourceIsChinese ? display.translation : display.source
+        return (
+            topMain: topBubbleLanguage == .chinese ? chinese : english,
+            topSub: topBubbleLanguage == .chinese ? english : chinese,
+            bottomMain: bottomBubbleLanguage == .chinese ? chinese : english,
+            bottomSub: bottomBubbleLanguage == .chinese ? english : chinese
+        )
+    }
+
+    private var topBubbleLanguageName: String {
+        topBubbleLanguage == .chinese ? "中文（普通话，简体）" : "英语（美国）"
+    }
+
+    private var bottomBubbleLanguageName: String {
+        bottomBubbleLanguage == .chinese ? "中文（普通话，简体）" : "英语（美国）"
+    }
+
+    /// FF2: the divider swap button — swaps the two bubbles'
+    /// languages, like the preview demo (which swaps the two
+    /// language labels).
+    private func swapDualLanguages() {
+        let top = topBubbleLanguage
+        topBubbleLanguage = bottomBubbleLanguage
+        bottomBubbleLanguage = top
+    }
+
+    /// FF2/FF3: one face-to-face bubble, like the preview — a glass
+    /// card with a language row (name + up/down chevrons) and the
+    /// main text big with the other language small below it. Empty:
+    /// the preview's placeholder ("轻点麦克风来说话" up top,
+    /// "Tap mic to speak" down below).
+    private func dualBubble(languageName: String, main: String?, sub: String?, placeholder: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                Text(languageName)
+                    .font(.system(size: 15))
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
+            if let main {
+                Text(main)
+                    .font(.system(size: 19, weight: .semibold))
+                if let sub, !sub.isEmpty {
+                    Text(sub)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Text(placeholder)
+                    .font(.system(size: 23, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    /// FF1/FF3: a face-to-face mic button — a round mic like the
+    /// preview (the top one is inverted by the rotated half, the
+    /// bottom one forward). Same gestures as the old capsule: tap
+    /// starts / stops one-shot listening for that side; long-press
+    /// 1 second enters the bidirectional continuous session (21:51:
+    /// dual is two-way); in continuous mode tap pauses / resumes
+    /// the shared session and long-press exits it. (A plain Button
+    /// cannot take a long-press, so this is a label with tap +
+    /// long-press gestures; the disabled look is an opacity, and
+    /// the tap does nothing.)
     /// 2026-11-27: long-press only enters the not-started state
-    /// (label "开始", light green); tap there starts the session,
-    /// tap while started pauses / resumes it.
+    /// (mic icon, light green, no time); tap there starts the
+    /// session, tap while started pauses / resumes it. The
+    /// continuous display mirrors the single-mode mic: mic icon
+    /// before starting, the elapsed time once started, time on top
+    /// with a big pause glyph while paused.
     private func dualMicButton(side: FaceSide) -> some View {
         let listening = listeningSide == side
-        let labelText: String = {
-            if isContinuousMode {
-                // 2026-11-27: not started yet — tap starts.
-                if !isContinuousStarted { return "开始" }
-                return isContinuousPaused ? "继续" : "暂停"
-            }
-            if listening { return "正在听…" }
-            return side == .me ? "我说" : "对方说话"
-        }()
         let buttonColor: Color = {
             if isContinuousMode { return isContinuousStarted ? Color.green : Color.green.opacity(0.3) }
             if listening { return Color.green }
             return Color.accentColor
         }()
+        let iconColor: Color = {
+            if isContinuousMode { return isContinuousStarted ? Color.white : Color.green }
+            return Color.white
+        }()
         let busyElsewhere = isWorking || (listeningSide != nil && listeningSide != side)
-        return Label(labelText, systemImage: "mic")
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(buttonColor, in: Capsule())
-            .foregroundStyle(isContinuousMode && !isContinuousStarted ? Color.green : Color.white)
-            .opacity(busyElsewhere && !isContinuousMode ? 0.5 : 1)
-            .onTapGesture {
-                if isContinuousMode {
-                    // 2026-11-27: tap in the not-started state
-                    // starts the session; tap while started
-                    // pauses / resumes it.
-                    if isContinuousStarted {
-                        toggleContinuousPause()
+        return Group {
+            if isContinuousMode {
+                Group {
+                    if !isContinuousStarted {
+                        Image(systemName: "mic.fill")
+                            .font(.title2)
+                    } else if isContinuousPaused {
+                        VStack(spacing: 2) {
+                            Text(continuousTimeText)
+                                .font(.caption)
+                                .fontWeight(.semibold)
+                            Image(systemName: "pause.fill")
+                                .font(.system(size: 28))
+                        }
                     } else {
-                        Task { await startContinuousSession() }
+                        Text(continuousTimeText)
+                            .font(.title3)
+                            .fontWeight(.semibold)
                     }
-                } else if listening {
-                    toggleTask = Task { await stopListening() }
-                } else if !busyElsewhere {
-                    toggleTask = Task { await toggleListening(side: side) }
                 }
+            } else {
+                Image(systemName: listening ? "stop.fill" : "mic.fill")
+                    .font(.title2)
             }
-            .onLongPressGesture(minimumDuration: 1.0) {
-                if isContinuousMode {
-                    Task { await stopContinuousMode() }
-                } else if !busyElsewhere {
-                    Task { await startContinuousMode() }
+        }
+        .frame(width: 76, height: 76)
+        .background(buttonColor, in: Circle())
+        .foregroundStyle(iconColor)
+        .opacity(busyElsewhere && !isContinuousMode ? 0.5 : 1)
+        .onTapGesture {
+            if isContinuousMode {
+                // 2026-11-27: tap in the not-started state
+                // starts the session; tap while started
+                // pauses / resumes it.
+                if isContinuousStarted {
+                    toggleContinuousPause()
+                } else {
+                    Task { await startContinuousSession() }
                 }
+            } else if listening {
+                toggleTask = Task { await stopListening() }
+            } else if !busyElsewhere {
+                toggleTask = Task { await toggleListening(side: side) }
             }
-            .accessibilityLabel(side == .me ? "我的麦克风" : "对方麦克风")
-            .accessibilityAddTraits(.isButton)
+        }
+        .onLongPressGesture(minimumDuration: 1.0) {
+            if isContinuousMode {
+                Task { await stopContinuousMode() }
+            } else if !busyElsewhere {
+                Task { await startContinuousMode() }
+            }
+        }
+        .accessibilityLabel(dualMicLabel(side: side))
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// FF1/FF3: what VoiceOver calls the face-to-face mic — the
+    /// continuous state when a session is live, else the side.
+    private func dualMicLabel(side: FaceSide) -> String {
+        if isContinuousMode {
+            if !isContinuousStarted { return "开始连续对话" }
+            return isContinuousPaused ? "继续连续对话" : "暂停连续对话"
+        }
+        if listeningSide == side { return "停止" }
+        return side == .me ? "我的麦克风" : "对方麦克风"
     }
 
     /// Item 9 (21:51): a small sound-wave animation while the
