@@ -17,6 +17,9 @@ struct TranslateView: View {
     @FocusState private var inputFocused: Bool
     @State private var direction: TranslationDirection = .auto
     @State private var segments: [SegmentRow] = []
+    /// Item 2: the input text the shown segments were translated from.
+    /// "下一个" / ✓ start a translation when the input differs from it.
+    @State private var lastTranslatedInput = ""
     @State private var isTranslating = false
     // S24: stored handle for the run — the 取消 button cancels it
     // (translatePartial rethrows CancellationError, so the run
@@ -50,39 +53,7 @@ struct TranslateView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    languageCard
-                    inputCard
-
-                    HStack {
-                        Button {
-                            translationTask = Task { await runTranslation() }
-                        } label: {
-                            if isTranslating {
-                                ProgressView()
-                            } else {
-                                Label("翻译", systemImage: "globe")
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isTranslating)
-
-                        if isTranslating {
-                            Button {
-                                translationTask?.cancel()
-                            } label: {
-                                Label("取消", systemImage: "xmark.circle")
-                            }
-                        }
-
-                        Spacer()
-
-                        if isTranslating {
-                            let done = segments.filter { $0.isDone }.count
-                            Text("正在翻译第 \(min(done + 1, max(segments.count, 1))) / \(max(segments.count, 1)) 段")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+                    translationCard
 
                     if fallbackUsed {
                         Text("部分段落由 Qwen-MT 备用完成（DeepSeek 出错）。")
@@ -95,10 +66,6 @@ struct TranslateView: View {
                         Text(errorMessage)
                             .foregroundStyle(.red)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-
-                    if !segments.isEmpty || isTranslating {
-                        resultCard
                     }
 
                     toneRow
@@ -132,13 +99,20 @@ struct TranslateView: View {
                     }
                     .accessibilityLabel("更多选项")
                 }
-                // Item 3: the checkmark only shows once text has been entered.
+                // Item 2: the checkmark only shows once text has been
+                // entered. It dismisses the keyboard and, when the input
+                // still needs translating, starts the translation.
                 if !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button { inputFocused = false } label: {
+                        Button {
+                            inputFocused = false
+                            if needsTranslation, !isTranslating {
+                                translationTask = Task { await runTranslation() }
+                            }
+                        } label: {
                             Image(systemName: "checkmark")
                         }
-                        .accessibilityLabel("完成")
+                        .accessibilityLabel("完成并翻译")
                     }
                 }
             }
@@ -221,11 +195,14 @@ struct TranslateView: View {
         }
     }
 
-    /// Item 2 (UI redesign): Apple-style language card — source on top,
-    /// target below, swap button on the right.
-    private var languageCard: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 0) {
+    /// Item 2 (UI redesign): one Apple-style card — source + input +
+    /// dictation mic on top, swap button centered on the divider,
+    /// target + translation + read-aloud mic below, and the action row
+    /// (fullscreen / star / copy / 下一个) at the bottom.
+    private var translationCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Upper half: source language, dictation mic, input.
+            HStack {
                 Menu {
                     Button("中文（普通话，简体）") { setSourceLanguage(.chinese) }
                     Button("英语（美国）") { setSourceLanguage(.english) }
@@ -239,58 +216,16 @@ struct TranslateView: View {
                     }
                     .foregroundStyle(.primary)
                 }
-                .padding(.vertical, 12)
-
-                Divider()
-
-                Menu {
-                    Button("中文（普通话，简体）") { setTargetLanguage(.chinese) }
-                    Button("英语（美国）") { setTargetLanguage(.english) }
-                } label: {
-                    HStack {
-                        Text(languageDisplayName(currentPair.target))
-                            .font(.body)
-                        Image(systemName: "chevron.down")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .foregroundStyle(.primary)
-                }
-                .padding(.vertical, 12)
-            }
-
-            Button {
-                swapDirection()
-            } label: {
-                Image(systemName: "arrow.up.arrow.down")
-                    .font(.body.weight(.semibold))
-                    .padding(10)
-                    .background(Color(.tertiarySystemFill), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("互换语种")
-        }
-        .padding(.horizontal)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 16))
-    }
-
-    /// Item 2: input card — source language label, paste button,
-    /// TextEditor with placeholder, dictation mic at the bottom right.
-    private var inputCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(languageDisplayName(currentPair.source))
-                    .font(.subheadline.weight(.semibold))
                 Spacer()
                 Button {
-                    if let clipboard = UIPasteboard.general.string {
-                        inputText = clipboard
-                    }
+                    toggleDictation()
                 } label: {
-                    Label("粘贴", systemImage: "doc.on.clipboard")
+                    Image(systemName: isDictating ? "stop.circle.fill" : "mic")
+                        .font(.title2)
+                        .foregroundStyle(isDictating ? Color.red : Color.primary)
                 }
-                .buttonStyle(.borderless)
-                .disabled(!UIPasteboard.general.hasStrings)
+                .buttonStyle(.plain)
+                .accessibilityLabel(isDictating ? "停止听写" : "语音输入")
             }
             ZStack(alignment: .topLeading) {
                 if inputText.isEmpty {
@@ -314,107 +249,127 @@ struct TranslateView: View {
                         }
                     }
             }
-            HStack {
-                if isDictating {
-                    Text("正在听写…")
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                }
-                Spacer()
+            if isDictating {
+                Text("正在听写…")
+                    .font(.footnote)
+                    .foregroundStyle(Color.red)
+            }
+
+            // Divider with the swap button centered on it.
+            ZStack {
+                Divider()
                 Button {
-                    toggleDictation()
+                    swapDirection()
                 } label: {
-                    Image(systemName: isDictating ? "stop.circle.fill" : "mic.circle.fill")
-                        .font(.system(size: 28))
-                        .foregroundStyle(isDictating ? .red : .accentColor)
+                    Image(systemName: "arrow.up.arrow.down")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(10)
+                        .background(Color(.tertiarySystemFill), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(isDictating ? "停止听写" : "语音输入")
+                .accessibilityLabel("互换语种")
             }
-        }
-        .padding()
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 16))
-    }
 
-    /// Item 2: result card — target language label, read-aloud button,
-    /// segment list, and the bottom action row: fullscreen, star,
-    /// copy, and 下一个.
-    private var resultCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+            // Lower half: target language, read-aloud mic, translation.
             HStack {
-                Text(languageDisplayName(currentPair.target))
-                    .font(.subheadline.weight(.semibold))
+                Menu {
+                    Button("中文（普通话，简体）") { setTargetLanguage(.chinese) }
+                    Button("英语（美国）") { setTargetLanguage(.english) }
+                } label: {
+                    HStack {
+                        Text(languageDisplayName(currentPair.target))
+                            .font(.body)
+                        Image(systemName: "chevron.down")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .foregroundStyle(Color.accentColor)
+                }
                 Spacer()
                 Button {
                     toggleSpeak()
                 } label: {
                     Image(systemName: speakButtonIcon)
-                        .font(.title3)
+                        .font(.title2)
+                        .foregroundStyle(Color.accentColor)
                 }
                 .buttonStyle(.plain)
-                .disabled(segments.allSatisfy { $0.translation.isEmpty })
+                .disabled(!hasTranslation)
                 .accessibilityLabel(speakButtonLabel)
             }
 
-            // Item 6: Apple style — a progress bar under the header while
-            // the translation is being read aloud.
+            // Item 6: Apple-style read-aloud — a progress bar under the
+            // header while the translation is being read aloud.
             if isSpeaking {
                 ProgressView(value: playbackProgress)
             }
 
-            ForEach(segments) { row in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(row.source)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    if row.translation.isEmpty {
-                        if row.isTranslating {
-                            ProgressView()
-                        } else {
-                            Text("等待翻译")
-                                .font(.callout)
-                                .foregroundStyle(.tertiary)
-                        }
-                    } else {
-                        Text(row.translation)
-                            .font(.body)
-                        Button {
-                            // Same sentence re-translated gets a new row id;
-                            // don't insert a duplicate entry for it.
-                            if !vocabEntries.contains(where: { $0.sourceText == row.source && $0.translation == row.translation }) {
-                                modelContext.insert(VocabularyEntry(sourceText: row.source, translation: row.translation))
-                                try? modelContext.save()
-                            }
-                            savedVocabIDs.insert(row.id)
-                        } label: {
-                            Label(savedVocabIDs.contains(row.id) ? "已收藏" : "收藏", systemImage: savedVocabIDs.contains(row.id) ? "bookmark.fill" : "bookmark")
-                        }
-                        .font(.caption)
-                        .disabled(savedVocabIDs.contains(row.id))
-                    }
-                    if let error = row.error {
-                        Text(error)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                    }
+            if segments.isEmpty {
+                if isTranslating {
+                    ProgressView()
+                } else {
+                    Text(translationPlaceholder)
+                        .font(.body)
+                        .foregroundStyle(.tertiary)
                 }
-                .padding(.vertical, 4)
+            } else {
+                ForEach(segments) { row in
+                    VStack(alignment: .leading, spacing: 6) {
+                        if row.translation.isEmpty {
+                            if row.isTranslating {
+                                ProgressView()
+                            } else {
+                                Text("等待翻译")
+                                    .font(.callout)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        } else {
+                            Text(row.translation)
+                                .font(.body)
+                        }
+                        if let error = row.error {
+                            Text(error)
+                                .font(.caption)
+                                .foregroundStyle(Color.red)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+
+            // Translation in progress: progress text + cancel.
+            if isTranslating {
+                HStack {
+                    ProgressView()
+                    Text(translationProgressText)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button {
+                        translationTask?.cancel()
+                    } label: {
+                        Label("取消", systemImage: "xmark.circle")
+                    }
+                    .buttonStyle(.borderless)
+                }
             }
 
             Divider()
 
+            // Bottom action row: fullscreen / star / copy / 下一个.
             HStack(spacing: 24) {
                 Button { showingFullscreen = true } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                 }
                 .accessibilityLabel("全屏")
-                .disabled(segments.allSatisfy { $0.translation.isEmpty })
+                .disabled(!hasTranslation)
                 Button { favoriteAll() } label: {
                     Image(systemName: allSegmentsSaved ? "star.fill" : "star")
-                        .foregroundStyle(allSegmentsSaved ? .yellow : .primary)
+                        .foregroundStyle(allSegmentsSaved ? Color.yellow : Color.primary)
                 }
                 .accessibilityLabel("收藏译文")
-                .disabled(segments.allSatisfy { $0.translation.isEmpty })
+                .disabled(!hasTranslation)
                 Button {
                     UIPasteboard.general.string = segments.map(\.translation).joined(separator: "\n")
                     didCopy = true
@@ -432,14 +387,54 @@ struct TranslateView: View {
                 .accessibilityLabel(didCopy ? "已复制" : "复制译文")
                 .disabled(segments.isEmpty || isTranslating)
                 Spacer()
-                Button("下一个") { nextTranslation() }
-                    .buttonStyle(.borderless)
+                Button {
+                    if needsTranslation {
+                        translationTask = Task { await runTranslation() }
+                    } else {
+                        nextTranslation()
+                    }
+                } label: {
+                    Text("下一个")
+                        .font(.headline)
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(.white, in: Capsule())
+                        .shadow(color: .black.opacity(0.08), radius: 4, x: 0, y: 1)
+                }
+                .buttonStyle(.plain)
+                .disabled(isTranslating || (inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && segments.isEmpty))
+                .accessibilityLabel("下一个")
             }
             .font(.title3)
             .buttonStyle(.plain)
         }
         .padding()
         .liquidGlass(in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    /// Item 2: whether the current input still needs translating — the
+    /// input is non-empty and the shown segments are not from this input.
+    private var needsTranslation: Bool {
+        guard !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return segments.isEmpty || inputText != lastTranslatedInput
+    }
+
+    /// Item 2: whether any translated text is on screen.
+    private var hasTranslation: Bool {
+        segments.contains { !$0.translation.isEmpty }
+    }
+
+    /// Item 2: placeholder for the translation half, in the target
+    /// language — like the preview ("Enter text" / "输入文本").
+    private var translationPlaceholder: String {
+        currentPair.target == .english ? "Enter text" : "输入文本"
+    }
+
+    /// Item 2: "正在翻译第 X / Y 段" for the in-card progress row.
+    private var translationProgressText: String {
+        let done = segments.filter { $0.isDone }.count
+        return "正在翻译第 \(min(done + 1, max(segments.count, 1))) / \(max(segments.count, 1)) 段"
     }
 
     /// Tone stays on the translate page as a compact row — the settings
@@ -590,6 +585,7 @@ struct TranslateView: View {
         didCopy = false
         fallbackUsed = false
         savedVocabIDs = []
+        lastTranslatedInput = ""
         inputFocused = true
     }
 
@@ -752,9 +748,11 @@ struct TranslateView: View {
         player.stop()
     }
 
-    /// Item 6: Apple style — speaker, then pause while playing, play to resume.
+    /// Item 2 + 6: the read-aloud button is the mic in the lower half
+    /// (like the preview); while playing it turns into pause, then play
+    /// to resume. Playback ends on its own, or via 下一个 / leaving.
     private var speakButtonIcon: String {
-        if !isSpeaking { return "speaker.wave.2.fill" }
+        if !isSpeaking { return "mic" }
         return isPaused ? "play.circle.fill" : "pause.circle.fill"
     }
 
@@ -922,6 +920,9 @@ struct TranslateView: View {
                 ))
             }
             try? modelContext.save()
+            if outcome.isComplete {
+                lastTranslatedInput = inputText
+            }
             // Item 5: 播放翻译 — read the translation aloud automatically.
             // Only when voice is configured (otherwise speakTranslation
             // would surface a "语音未配置" error on a good translation)
