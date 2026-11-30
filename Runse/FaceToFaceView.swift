@@ -1664,13 +1664,20 @@ private struct ConversationLanguageCard: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("语言") {
+                Section {
                     Toggle("播放翻译", isOn: $playTranslationEnabled)
                     Toggle("自动翻译", isOn: $autoTranslateEnabled)
                     Toggle("检测语言", isOn: $detectLanguageEnabled)
+                } header: {
+                    Text("语言")
+                } footer: {
+                    // L2: the preview's footnote — auto-detect
+                    // switches the speaker's language for two people.
+                    Text("对话模式下两个人靠自动检测语言切换说话方，就在这张卡片里设置。")
                 }
             }
-            .navigationTitle("语言选项")
+            // L1: the card title is "语言", like the preview.
+            .navigationTitle("语言")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
