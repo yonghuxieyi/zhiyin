@@ -43,6 +43,17 @@ struct LiveCameraView: View {
     @State private var stillImage: UIImage?
     /// Item 12: torch state, mirrored from the controller.
     @State private var torchOn = false
+    /// C3: read-aloud for the result popup — one-shot Doubao TTS,
+    /// like the translate page's speaker (no pause/resume UI; the
+    /// preview's 朗读 is a plain one-shot speak).
+    private let player = AudioPlayer()
+    @State private var voiceConfig: VolcanoVoiceConfig?
+    @State private var isSpeaking = false
+    @State private var speakTask: Task<Void, Never>?
+    /// C3: copy feedback — the label flips to "已复制" for 2 seconds,
+    /// like the translate page's copy checkmark.
+    @State private var didCopy = false
+    @State private var copyResetTask: Task<Void, Never>?
 
     private let pipeline = TranslationPipeline()
 
@@ -58,40 +69,29 @@ struct LiveCameraView: View {
                     .ignoresSafeArea()
             }
             VStack(spacing: 12) {
-                languageBar
+                // C1: the floating "实时翻译" tag at the top center,
+                // like the preview (dark translucent pill over the
+                // camera). The old navigationTitle never showed — this
+                // view is not in a navigation stack.
+                liveTag
                 Spacer()
-                VStack(alignment: .leading, spacing: 8) {
-                    if !camera.recognizedText.isEmpty {
-                        Text(camera.recognizedText)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(3)
-                    }
-                    if isTranslating {
-                        ProgressView("正在翻译…")
-                    } else if !translation.isEmpty {
-                        Text(translation)
-                            .font(.title3)
-                    } else if camera.recognizedText.isEmpty {
-                        Text(stillImage == nil ? "把镜头对准要翻译的英文" : "这张图里没有认出文字")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let errorMessage {
-                        Text(errorMessage)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
+                // C2: the language pair floats in the lower part of
+                // the screen, above the translation card — like the
+                // preview (was at the top). Same controls, new place.
+                languageBar
+                // C3: a frozen still shows the result popup (source +
+                // translation + 朗读/复制/关闭) instead of the live card.
+                if stillImage != nil {
+                    resultCard
+                } else {
+                    liveCard
                 }
-                .padding()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .liquidGlass(in: RoundedRectangle(cornerRadius: 16))
                 shutterRow
             }
             .padding(.horizontal)
             .padding(.bottom, 8)
         }
-        .navigationTitle("实时取景")
+        .navigationTitle("实时翻译")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: camera.recognizedText) { _, text in
             // Item 12: while a still is frozen, live OCR results
@@ -110,15 +110,32 @@ struct LiveCameraView: View {
         }
         .task {
             torchOn = false
+            // C3: the result popup's 朗读 needs the voice config.
+            voiceConfig = await VolcanoVoiceStore.load()
             await camera.start()
         }
         .onDisappear {
+            // C3: leaving must not leave read-aloud playing.
+            stopResultPlayback()
             camera.stop()
         }
     }
 
-    /// Item 12: the language pair at the top, floating over the
-    /// camera (Apple style, compact — short names fit a top bar).
+    /// C1: the floating "实时翻译" tag (preview: 12.5pt white text on
+    /// a black 45% pill, top center). Plain capsule, not liquidGlass:
+    /// the preview tag is explicitly dark.
+    private var liveTag: some View {
+        Text("实时翻译")
+            .font(.caption)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(Color.black.opacity(0.45), in: Capsule())
+    }
+
+    /// Item 12: the language pair, floating over the camera (Apple
+    /// style, compact — short names fit a pill). C2: it sits in the
+    /// lower part of the screen, above the translation card.
     private var languageBar: some View {
         HStack(spacing: 10) {
             Menu {
@@ -154,6 +171,99 @@ struct LiveCameraView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .liquidGlass(in: Capsule())
+    }
+
+    /// C4: the shared 原文＋译文 content — the live card and the C3
+    /// result popup show the same structure (small source text on top,
+    /// big translation below), so it lives in one place.
+    private var translationCardContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !camera.recognizedText.isEmpty {
+                Text(camera.recognizedText)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+            }
+            if isTranslating {
+                ProgressView("正在翻译…")
+            } else if !translation.isEmpty {
+                Text(translation)
+                    .font(.title3)
+            } else if camera.recognizedText.isEmpty {
+                Text(stillImage == nil ? "把镜头对准要翻译的英文" : "这张图里没有认出文字")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    /// C4: the live translation card — unchanged, just moved into its
+    /// own view so the result popup can share the content above.
+    private var liveCard: some View {
+        translationCardContent
+            .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .liquidGlass(in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    /// C3: the result popup after the shutter (or a picked photo),
+    /// like the preview: source + translation + 朗读／复制／关闭.
+    /// Solid card with a shadow, like the preview — not liquidGlass.
+    private var resultCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            translationCardContent
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+            Divider()
+                .padding(.top, 8)
+            HStack(spacing: 0) {
+                resultActionButton(
+                    icon: isSpeaking ? "stop.fill" : "speaker.wave.2",
+                    label: "朗读",
+                    disabled: translation.isEmpty || isTranslating
+                ) {
+                    toggleSpeakResult()
+                }
+                .accessibilityLabel(isSpeaking ? "停止朗读" : "朗读译文")
+                resultActionButton(
+                    icon: didCopy ? "checkmark" : "doc.on.doc",
+                    label: didCopy ? "已复制" : "复制",
+                    disabled: translation.isEmpty || isTranslating
+                ) {
+                    copyResult()
+                }
+                .accessibilityLabel(didCopy ? "已复制" : "复制译文")
+                resultActionButton(icon: "xmark", label: "关闭", disabled: false) {
+                    closeResult()
+                }
+                .accessibilityLabel("关闭结果")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 20))
+        .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+    }
+
+    /// C3: one of the result popup's three buttons — icon above label,
+    /// like the preview (21pt icon, 12pt label, disabled at 0.35).
+    private func resultActionButton(icon: String, label: String, disabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: icon)
+                    .font(.system(size: 21))
+                Text(label)
+                    .font(.system(size: 12))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+        }
+        .disabled(disabled)
+        .opacity(disabled ? 0.35 : 1)
     }
 
     /// Item 12: photo picker left, big shutter middle, torch right —
@@ -249,12 +359,82 @@ struct LiveCameraView: View {
     @MainActor
     private func shutterTapped() {
         if stillImage != nil {
-            stillImage = nil
+            closeResult()
             return
         }
         guard let frame = camera.latestFrame else { return }
         stillImage = UIImage(cgImage: frame.cgImage, scale: 1.0, orientation: Self.uiOrientation(from: frame.orientation))
         Task { await recognizeStill(frame.cgImage, orientation: frame.orientation) }
+    }
+
+    /// C3: dismiss the result popup and go back to live — same as
+    /// tapping the shutter again. Also clears the picked photo so the
+    /// same picture can be picked again afterwards.
+    @MainActor
+    private func closeResult() {
+        stopResultPlayback()
+        stillImage = nil
+        selectedPhoto = nil
+    }
+
+    /// C3: copy the frozen translation. The label flips to "已复制"
+    /// for 2 seconds, like the translate page's copy checkmark.
+    @MainActor
+    private func copyResult() {
+        UIPasteboard.general.string = translation
+        didCopy = true
+        copyResetTask?.cancel()
+        copyResetTask = Task {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            didCopy = false
+        }
+    }
+
+    /// C3: read the frozen translation aloud — one-shot Doubao TTS,
+    /// like the translate page's speaker. Tap again while speaking to
+    /// stop. Unconfigured voice reports the same hint as elsewhere.
+    @MainActor
+    private func toggleSpeakResult() {
+        if isSpeaking {
+            stopResultPlayback()
+            return
+        }
+        speakTask = Task { await speakResultTranslation() }
+    }
+
+    @MainActor
+    private func speakResultTranslation() async {
+        guard let config = voiceConfig else {
+            errorMessage = "语音未配置：去设置里填火山豆包的 AppID 和 Access Token。"
+            return
+        }
+        let text = translation.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        isSpeaking = true
+        do {
+            let settings = VoiceSettings()
+            let audio = try await VolcanoTTSClient(config: config).synthesize(text: text, speaker: settings.speakerID, speechRate: settings.speechRate)
+            try player.play(data: audio)
+            while player.isPlaying {
+                try await Task.sleep(for: .milliseconds(200))
+            }
+        } catch is CancellationError {
+            player.stop()
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+        isSpeaking = false
+        speakTask = nil
+    }
+
+    /// C3: stop read-aloud entirely (closing the result / leaving).
+    @MainActor
+    private func stopResultPlayback() {
+        speakTask?.cancel()
+        speakTask = nil
+        player.stop()
+        isSpeaking = false
     }
 
     /// Item 12: a photo picked from the library is shown frozen and
