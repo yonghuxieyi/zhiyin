@@ -461,6 +461,10 @@ struct GuideDemoTextView: View {
 
 struct SettingsView: View {
     @State private var tone = SettingsStore().translationTone
+    /// Item 3 (UI redesign): whether translation applies the glossary —
+    /// moved here from the translate page. Defaults ON (see
+    /// SettingsStore.applyGlossary).
+    @State private var applyGlossary = SettingsStore().applyGlossary
     @State private var showingGetStarted = false
     @State private var showingModelPicker = false
     @State private var showingVoiceView = false
@@ -858,6 +862,12 @@ struct SettingsView: View {
                     NavigationLink("术语表") {
                         GlossaryEditorView(candidates: [])
                     }
+                    // Item 3 (UI redesign): the "apply glossary"
+                    // switch moved here from the translate page.
+                    Toggle("翻译时应用术语表", isOn: $applyGlossary)
+                        .onChange(of: applyGlossary) { _, value in
+                            settings.applyGlossary = value
+                        }
                 }
 
                 Section("DeepSeek 花费") {

@@ -39,6 +39,19 @@ public final class SettingsStore {
         set { defaults.set(newValue.rawValue, forKey: "translationTone") }
     }
 
+    /// Item 3 (UI redesign): whether translation applies the glossary.
+    /// Defaults ON — the translate page's toggle was on by default, so
+    /// ON preserves current behavior. The toggle itself lives in
+    /// Settings (next to the glossary entry); the translate page reads
+    /// this stored value at translation time.
+    public var applyGlossary: Bool {
+        get {
+            guard defaults.object(forKey: "applyGlossary") != nil else { return true }
+            return defaults.bool(forKey: "applyGlossary")
+        }
+        set { defaults.set(newValue, forKey: "applyGlossary") }
+    }
+
     /// Dual-model cross-check (清单 14). Off by default; the PDF
     /// screen switches it on per document when the document is a
     /// professional one.

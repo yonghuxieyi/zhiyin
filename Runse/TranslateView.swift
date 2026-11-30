@@ -27,10 +27,6 @@ struct TranslateView: View {
     @State private var translationTask: Task<Void, Never>?
     @State private var errorMessage: String?
     @State private var didCopy = false
-    @State private var useGlossary = true
-    @State private var showingGlossary = false
-    @State private var extractedCandidates: [(term: String, count: Int)] = []
-    @State private var tone = SettingsStore().translationTone
     @State private var fallbackUsed = false
     @State private var savedVocabIDs: Set<UUID> = []
     @State private var showingFavorites = false
@@ -38,7 +34,7 @@ struct TranslateView: View {
     @State private var showingModelPicker = false
     @State private var showingFullscreen = false
     /// Item 5: language-card toggles (Apple Translate style) — persisted
-    /// in SettingsStore, same pattern as `tone` above.
+    /// in SettingsStore, same pattern as `translationTone` there.
     @State private var playTranslationEnabled = SettingsStore().playTranslation
     @State private var autoTranslateEnabled = SettingsStore().autoTranslate
     @State private var detectLanguageEnabled = SettingsStore().detectLanguage
@@ -67,9 +63,6 @@ struct TranslateView: View {
                             .foregroundStyle(.red)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-
-                    toneRow
-                    glossaryRow
                 }
                 .padding()
             }
@@ -91,7 +84,7 @@ struct TranslateView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     // Item 5: the "..." menu is now an Apple-style card
                     // (MoreOptionsCard) — settings on top, then the
-                    // language toggles, then model / glossary / clear.
+                    // language toggles, then model / clear.
                     Button {
                         showingMoreCard = true
                     } label: {
@@ -116,9 +109,6 @@ struct TranslateView: View {
                     }
                 }
             }
-            .sheet(isPresented: $showingGlossary) {
-                GlossaryEditorView(candidates: extractedCandidates)
-            }
             .sheet(isPresented: $showingFavorites) {
                 NavigationStack { FavoritesView() }
             }
@@ -135,7 +125,6 @@ struct TranslateView: View {
                     detectLanguageEnabled: $detectLanguageEnabled,
                     onOpenSettings: { openSheetAfterCardDismiss { showingSettings = true } },
                     onOpenModelPicker: { openSheetAfterCardDismiss { showingModelPicker = true } },
-                    onOpenGlossary: { openSheetAfterCardDismiss { showingGlossary = true } },
                     onClear: {
                         showingMoreCard = false
                         nextTranslation()
@@ -435,45 +424,6 @@ struct TranslateView: View {
     private var translationProgressText: String {
         let done = segments.filter { $0.isDone }.count
         return "正在翻译第 \(min(done + 1, max(segments.count, 1))) / \(max(segments.count, 1)) 段"
-    }
-
-    /// Tone stays on the translate page as a compact row — the settings
-    /// page (item 14) also carries it, but the translate page is where
-    /// it is used every time.
-    private var toneRow: some View {
-        HStack {
-            Text("语气")
-                .font(.subheadline)
-            Picker("语气", selection: $tone) {
-                ForEach(TranslationTone.allCases) { tone in
-                    Text(tone.title).tag(tone)
-                }
-            }
-            .pickerStyle(.segmented)
-            .onChange(of: tone) { _, value in
-                settings.translationTone = value
-            }
-        }
-    }
-
-    private var glossaryRow: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Toggle("翻译时应用术语表", isOn: $useGlossary)
-            HStack {
-                Button("提取术语") {
-                    extractTerms()
-                    showingGlossary = true
-                }
-                .disabled(inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                if !glossaryEntries.isEmpty {
-                    Text("\(glossaryEntries.count) 个术语，其中 \(glossaryEntries.filter { !$0.targetTranslation.isEmpty }.count) 个已填译法")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .padding()
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 16))
     }
 
     /// Item 3 (UI redesign): document entry as a white capsule in the
@@ -831,9 +781,12 @@ struct TranslateView: View {
         }
     }
 
+    /// Item 3: the extracted terms are stored as glossary entries so
+    /// the Settings glossary editor can show them; the translate page
+    /// no longer opens the editor itself.
     private func extractTerms() {
-        extractedCandidates = GlossaryExtractor.candidates(from: inputText)
-        for candidate in extractedCandidates where !glossaryEntries.contains(where: { $0.sourceTerm == candidate.term }) {
+        let candidates = GlossaryExtractor.candidates(from: inputText)
+        for candidate in candidates where !glossaryEntries.contains(where: { $0.sourceTerm == candidate.term }) {
             modelContext.insert(GlossaryEntry(sourceTerm: candidate.term))
         }
         try? modelContext.save()
@@ -863,8 +816,8 @@ struct TranslateView: View {
             let template = request.template
             let parts = TextSegmenter.segments(for: inputText, maxChars: TextSegmenter.maxChars(for: profile))
             segments = parts.map { SegmentRow(source: $0) }
-            if extractedCandidates.isEmpty { extractTerms() }
-            let glossary = useGlossary ? glossaryEntries : []
+            extractTerms()
+            let glossary = settings.applyGlossary ? glossaryEntries : []
             // Qwen-MT backup: only when the primary is not Qwen-MT itself.
             let fallback = profile.isQwenMT ? nil : await QwenMTBackup.resolve()
             // Partial outcome: a failed segment stops the run but the
@@ -877,7 +830,7 @@ struct TranslateView: View {
                 targetLanguage: targetLanguage,
                 template: template,
                 glossary: glossary,
-                tone: tone,
+                tone: settings.translationTone,
                 fallbackProfile: fallback?.profile,
                 fallbackAPIKey: fallback?.apiKey
             ) { index, partial in
@@ -1021,7 +974,7 @@ struct GlossaryRowView: View {
 }
 
 /// Item 5 (UI redesign): the "..." card, Apple style — settings on top,
-/// then the language toggles, then model / glossary / clear.
+/// then the language toggles, then model / clear.
 /// Opened from the top-right "..." on the translate page; the
 /// conversation page (item 11) opens the same language toggles
 /// without the settings row.
@@ -1032,7 +985,6 @@ private struct MoreOptionsCard: View {
     @Binding var detectLanguageEnabled: Bool
     var onOpenSettings: () -> Void
     var onOpenModelPicker: () -> Void
-    var onOpenGlossary: () -> Void
     var onClear: () -> Void
 
     var body: some View {
@@ -1051,9 +1003,6 @@ private struct MoreOptionsCard: View {
                 Section {
                     Button { onOpenModelPicker() } label: {
                         Label("选择模型", systemImage: "cpu")
-                    }
-                    Button { onOpenGlossary() } label: {
-                        Label("术语表", systemImage: "book")
                     }
                 }
                 Section {
