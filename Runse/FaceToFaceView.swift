@@ -90,6 +90,9 @@ struct FaceToFaceView: View {
     @State private var isContinuousStarted = false
     @State private var continuousElapsed: TimeInterval = 0
     @State private var continuousTickerTask: Task<Void, Never>?
+    /// CC3/X2: phase of the 同传 title's flowing rainbow (0 → 1
+    /// over 8 s, looping — like the preview's simTitleShift).
+    @State private var titleFlowPhase: CGFloat = 0
     /// Item 11 (UI redesign, 22:51): the language card (top-right
     /// "…" on the conversation page) — the same three toggles as the
     /// translate page's card (item 5), but no settings row. The
@@ -182,20 +185,28 @@ struct FaceToFaceView: View {
                         // 2026-11-27: in continuous mode the title
                         // is 同传; pausing is still continuous, so
                         // it only returns to 对话 on a real stop.
-                        // The 同传 title gets a gradient in the
-                        // app's green/blue-green palette; 对话
-                        // stays the plain default title colour.
+                        // CC3/X2: the 同传 title is the preview's
+                        // flowing rainbow (8 stops, first == last);
+                        // while the session is running, a faint
+                        // rainbow shimmer sits behind the title only
+                        // (not started / paused: no shimmer; exit:
+                        // back to the plain 对话 title).
                         Group {
                             if isContinuousMode {
                                 Text("同传")
                                     .font(.headline)
-                                    .foregroundStyle(
-                                        LinearGradient(
-                                            colors: [.green, .teal, .blue],
-                                            startPoint: .leading,
-                                            endPoint: .trailing
-                                        )
-                                    )
+                                    .foregroundStyle(simGradient(phase: titleFlowPhase, opacity: 1))
+                                    .background {
+                                        if isContinuousStarted && !isContinuousPaused {
+                                            RoundedRectangle(cornerRadius: 999)
+                                                .fill(simGradient(phase: titleFlowPhase, opacity: 0.45))
+                                                .padding(.horizontal, -20)
+                                                .padding(.vertical, -9)
+                                                .blur(radius: 12)
+                                                .opacity(0.38)
+                                        }
+                                    }
+                                    .onAppear { startTitleFlow() }
                             } else {
                                 Text("对话")
                                     .font(.headline)
@@ -767,7 +778,10 @@ struct FaceToFaceView: View {
     private func dualMicButton(side: FaceSide) -> some View {
         let listening = listeningSide == side
         let buttonColor: Color = {
-            if isContinuousMode { return isContinuousStarted ? Color.green : Color.green.opacity(0.3) }
+            // CC1: once the session has started the mic is red
+            // (paused stays red too, like the preview) — only the
+            // not-started state is light green.
+            if isContinuousMode { return isContinuousStarted ? Color.red : Color.green.opacity(0.3) }
             if listening { return Color.green }
             return Color.accentColor
         }()
@@ -907,7 +921,10 @@ struct FaceToFaceView: View {
                     }
                 }
                 .frame(width: 96, height: 96)
-                .background(isContinuousStarted ? Color.green : Color.green.opacity(0.3), in: Circle())
+                // CC1: once the session has started the mic is red
+                // (paused stays red too, like the preview) — only
+                // the not-started state is light green.
+                .background(isContinuousStarted ? Color.red : Color.green.opacity(0.3), in: Circle())
                 .foregroundStyle(isContinuousStarted ? Color.white : Color.green)
             } else {
                 Image(systemName: listeningSide != nil ? "stop.fill" : "mic.fill")
@@ -944,20 +961,25 @@ struct FaceToFaceView: View {
         .accessibilityAddTraits(.isButton)
     }
 
-    /// Item 10 (22:44): the quota ring around the mic button. The
+    /// CC4: the quota ring around the mic button. The
     /// live-interpretation allowance is 20 sessions/day; the ring
-    /// shows the fraction still free. Green while plenty, orange
-    /// once the warning line is hit (16 used), grey at 0 — and at 0
-    /// the button cannot enter continuous mode at all.
+    /// shows the fraction still free. Colours follow the preview's
+    /// quotaColor (percent remaining): green above 50%, yellow
+    /// above 25%, orange above 10%, red below that, grey at 0 —
+    /// and at 0 the button cannot enter continuous mode at all.
     private var quotaRemaining: Int { interpretEngine.quota.liveSessionsRemaining }
     private var quotaExhausted: Bool { quotaRemaining <= 0 }
     private var quotaFraction: Double {
         Double(quotaRemaining) / Double(InterpretationQuotaStore.liveSessionsFreePerDay)
     }
     private var quotaColor: Color {
-        if quotaExhausted { return .gray }
-        if interpretEngine.quota.liveSessionsWarning { return .orange }
-        return .green
+        // Preview hexes: #22c55e green, #eab308 yellow,
+        // #f97316 orange, #ef4444 red, #9a9aa3 grey at 0.
+        if quotaExhausted { return Color(red: 0x9a / 255, green: 0x9a / 255, blue: 0xa3 / 255) }
+        if quotaFraction > 0.50 { return Color(red: 0x22 / 255, green: 0xc5 / 255, blue: 0x5e / 255) }
+        if quotaFraction > 0.25 { return Color(red: 0xea / 255, green: 0xb3 / 255, blue: 0x08 / 255) }
+        if quotaFraction > 0.10 { return Color(red: 0xf9 / 255, green: 0x73 / 255, blue: 0x16 / 255) }
+        return Color(red: 0xef / 255, green: 0x44 / 255, blue: 0x44 / 255)
     }
     private func quotaRing(diameter: CGFloat) -> some View {
         ZStack {
@@ -984,16 +1006,17 @@ struct FaceToFaceView: View {
 
     /// Item 9 (21:51): the mic button shows whether it is in use —
     /// grey when idle, green while listening or in continuous mode.
-    /// Item 10: at 0 free sessions left the button goes a darker
-    /// grey and cannot enter continuous mode (the one-shot tap
-    /// still works — it does not use a live session).
+    /// CC4: at 0 free sessions left the button goes the preview's
+    /// grey (#9a9aa3, white icon) and cannot enter continuous mode
+    /// (the one-shot tap still works — it does not use a live
+    /// session).
     private var micButtonColor: Color {
-        if quotaExhausted { return Color(.systemGray3) }
+        if quotaExhausted { return Color(red: 0x9a / 255, green: 0x9a / 255, blue: 0xa3 / 255) }
         return listeningSide != nil ? .green : Color(.systemGray5)
     }
 
     private var micIconColor: Color {
-        if quotaExhausted { return .secondary }
+        if quotaExhausted { return .white }
         return listeningSide != nil ? .white : .primary
     }
 
@@ -1003,6 +1026,50 @@ struct FaceToFaceView: View {
             return isContinuousPaused ? "继续连续对话" : "暂停连续对话"
         }
         return listeningSide != nil ? "停止" : "开始说话"
+    }
+
+    /// CC3/X2: the preview's rainbow for the 同传 title — the same
+    /// 8 stops as the preview's simTitleShift (first == last, so
+    /// the flow loops). Used for the title text and, at low
+    /// opacity, for the shimmer behind it.
+    private static let simRainbow: [Color] = [
+        Color(red: 0x08 / 255, green: 0x91 / 255, blue: 0xb2 / 255),
+        Color(red: 0x0e / 255, green: 0x9b / 255, blue: 0xb5 / 255),
+        Color(red: 0x22 / 255, green: 0xc5 / 255, blue: 0x5e / 255),
+        Color(red: 0x84 / 255, green: 0xcc / 255, blue: 0x16 / 255),
+        Color(red: 0xea / 255, green: 0xb3 / 255, blue: 0x08 / 255),
+        Color(red: 0xf9 / 255, green: 0x73 / 255, blue: 0x16 / 255),
+        Color(red: 0xec / 255, green: 0x48 / 255, blue: 0x99 / 255),
+        Color(red: 0x08 / 255, green: 0x91 / 255, blue: 0xb2 / 255),
+    ]
+
+    /// CC3/X2: the flowing rainbow gradient. The rainbow is laid
+    /// out twice over the gradient (stops every 1/14, so the
+    /// pattern repeats every 0.5), and the segment is two
+    /// title-widths long, sliding one full cycle per loop — so the
+    /// phase wrap (a 0.5 shift) lands on the same colours and the
+    /// flow has no visible jump, like the preview's 220% tile.
+    private func simGradient(phase: CGFloat, opacity: Double) -> LinearGradient {
+        var stops: [Gradient.Stop] = []
+        for i in 0..<15 {
+            stops.append(.init(color: Self.simRainbow[i % 8].opacity(opacity), location: CGFloat(i) / 14))
+        }
+        return LinearGradient(
+            stops: stops,
+            startPoint: UnitPoint(x: phase - 1, y: 0.5),
+            endPoint: UnitPoint(x: phase + 1, y: 0.5)
+        )
+    }
+
+    /// CC3: start the title's rainbow flow (8 s loop, like the
+    /// preview's simTitleShift). Skipped with Reduce Motion on
+    /// (the preview's reduced-motion rule does the same).
+    private func startTitleFlow() {
+        titleFlowPhase = 0
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        withAnimation(.linear(duration: 8).repeatForever(autoreverses: false)) {
+            titleFlowPhase = 1
+        }
     }
 
     /// Item 8: elapsed time in the continuous-mode button, "0:26" style.
