@@ -12,7 +12,6 @@ import SwiftUI
 struct MyVoiceView: View {
     @State private var voiceID: String?
     @State private var useMyVoice = VoiceSettings().useMyVoice
-    @State private var workspaceID = ""
     @State private var hasDashScopeKey = false
     @State private var isRecording = false
     /// S18: starting takes an await (permission + session), and a
@@ -24,7 +23,6 @@ struct MyVoiceView: View {
     @State private var isWorking = false
     @State private var statusMessage: String?
     @State private var errorMessage: String?
-    @State private var testAudio: Data?
 
     private let recorder = MyVoiceRecorder()
     private let player = AudioPlayer()
@@ -38,64 +36,27 @@ struct MyVoiceView: View {
                     Text(voiceID == nil ? "未创建" : "已创建")
                         .foregroundStyle(voiceID == nil ? .orange : .green)
                 }
-                if let voiceID {
-                    Text(voiceID)
-                        .font(.caption)
+                if voiceID != nil {
+                    Text("音色已绑定 qwen-audio-3.1-tts-flash，朗读和连续模式顺序线会优先用它。")
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
-                Toggle("用我的声音朗读", isOn: $useMyVoice)
-                    .disabled(voiceID == nil)
-                    .onChange(of: useMyVoice) { _, value in
-                        var settings = VoiceSettings()
-                        settings.useMyVoice = value
-                    }
-                if !hasDashScopeKey {
+                } else if !hasDashScopeKey {
                     Text("先去设置 → Qwen-MT 备用里填 DashScope Key，复刻和合成都走它。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
             }
 
-            Section("业务空间 ID（可选）") {
-                TextField("百炼业务空间 ID", text: $workspaceID)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Button("保存业务空间 ID") {
-                    Task {
-                        do {
-                            try await DashScopeStore.saveWorkspaceID(workspaceID.trimmingCharacters(in: .whitespacesAndNewlines))
-                            statusMessage = "已保存到钥匙串。"
-                            errorMessage = nil
-                        } catch {
-                            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                        }
-                    }
-                }
-                .disabled(workspaceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                // S18: a mistyped workspace ID had no way back — add
-                // a clear path (back to the default domain).
-                Button("清除业务空间 ID", role: .destructive) {
-                    Task {
-                        do {
-                            try await DashScopeStore.clearWorkspaceID()
-                            workspaceID = ""
-                            statusMessage = "业务空间 ID 已清除，改走默认域名。"
-                            errorMessage = nil
-                        } catch {
-                            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                        }
-                    }
-                }
-                Text("在百炼控制台“业务空间详情”页查看。不填也能用，走旧域名。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-
             Section("录音（10–30 秒）") {
                 Text("找个安静地方，用平时说话的语气念一段中文，10 到 30 秒。录完点“创建音色”。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                // MV2 (audit): the preview shows a waveform bar
+                // while recording (decorative, like the preview's
+                // CSS bars — not a live level meter).
+                if isRecording {
+                    WaveformBarsView()
+                }
                 HStack {
                     Button {
                         Task { await toggleRecording() }
@@ -105,24 +66,26 @@ struct MyVoiceView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(isWorking || isStartingRecording)
                     Spacer()
-                    if isRecording || recordedSeconds > 0 {
-                        Text("\(recordedSeconds) 秒")
-                            .monospacedDigit()
-                    }
+                    Text("\(recordedSeconds) 秒")
+                        .monospacedDigit()
                 }
                 if let recordedURL, !isRecording {
                     Text("已录 \(recordedSeconds) 秒")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Button("创建音色") {
-                        Task { await createVoice(from: recordedURL) }
+                }
+                Button("创建音色") {
+                    Task {
+                        if let recordedURL {
+                            await createVoice(from: recordedURL)
+                        }
                     }
-                    .disabled(isWorking || recordedSeconds < 10)
-                    if recordedSeconds < 10 {
-                        Text("至少录 10 秒再创建。")
-                            .font(.footnote)
-                            .foregroundStyle(.orange)
-                    }
+                }
+                .disabled(recordedURL == nil || isWorking || recordedSeconds < 10)
+                if recordedURL != nil, recordedSeconds < 10 {
+                    Text("至少录 10 秒再创建。")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
                 }
             }
 
@@ -132,13 +95,11 @@ struct MyVoiceView: View {
                         Task { await testVoice() }
                     }
                     .disabled(isWorking)
-                    if let testAudio {
-                        Button {
-                            try? player.play(data: testAudio)
-                        } label: {
-                            Label("再播一次", systemImage: "speaker.wave.2")
+                    Toggle("用我的声音朗读", isOn: $useMyVoice)
+                        .onChange(of: useMyVoice) { _, value in
+                            var settings = VoiceSettings()
+                            settings.useMyVoice = value
                         }
-                    }
                     Button("删除音色", role: .destructive) {
                         Task { await deleteVoice() }
                     }
@@ -159,7 +120,6 @@ struct MyVoiceView: View {
         .task {
             voiceID = await QwenVoiceStore.loadVoiceID()
             hasDashScopeKey = await DashScopeStore.hasKey()
-            workspaceID = await DashScopeStore.loadWorkspaceID() ?? ""
         }
     }
 
@@ -178,7 +138,6 @@ struct MyVoiceView: View {
         defer { isStartingRecording = false }
         errorMessage = nil
         statusMessage = nil
-        testAudio = nil
         // S18: a previous recording's WAV is abandoned once a new
         // one starts — delete it instead of letting samples pile up
         // in tmp.
@@ -226,6 +185,11 @@ struct MyVoiceView: View {
             let id = try await QwenVoiceClone.createVoice(apiKey: apiKey, workspaceID: workspaceID, audioData: audioData)
             try await QwenVoiceStore.saveVoiceID(id)
             voiceID = id
+            // MV1 (audit): the preview checks "用我的声音朗读"
+            // on once a voice is created.
+            useMyVoice = true
+            var voiceSettings = VoiceSettings()
+            voiceSettings.useMyVoice = true
             statusMessage = "音色已创建。"
             // S18: the voice sample is uploaded — delete the local
             // WAV instead of letting samples pile up in tmp. Only
@@ -258,7 +222,6 @@ struct MyVoiceView: View {
                 voiceID: voiceID,
                 rate: settings.speechRate
             )
-            testAudio = audio
             try player.play(data: audio)
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -288,11 +251,37 @@ struct MyVoiceView: View {
             var settings = VoiceSettings()
             settings.useMyVoice = false
             useMyVoice = false
-            testAudio = nil
             statusMessage = "音色已删除。"
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
+    }
+}
+
+/// MV2 (audit): the preview's recording waveform — 12 accent bars
+/// animating while recording. Decorative (the preview's are CSS
+/// animation, not live levels); hidden when not recording.
+private struct WaveformBarsView: View {
+    /// Bar heights (pt), matching the preview's 12 bars.
+    private let heights: [CGFloat] = [12, 20, 9, 24, 15, 28, 11, 18, 8, 22, 14, 26]
+    @State private var animating = false
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 3) {
+            ForEach(heights.indices, id: \.self) { index in
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(Color.accentColor)
+                    .frame(width: 4, height: animating ? heights[index] : heights[index] * 0.35)
+                    .animation(
+                        .easeInOut(duration: 0.9)
+                        .repeatForever(autoreverses: true)
+                        .delay(Double(index % 4) * 0.15),
+                        value: animating
+                    )
+            }
+        }
+        .frame(height: 28, alignment: .bottom)
+        .onAppear { animating = true }
     }
 }
 

@@ -112,7 +112,7 @@ struct TranslateView: View {
             .sheet(isPresented: $showingFavorites) {
                 NavigationStack { FavoritesView() }
             }
-            .sheet(isPresented: $showingSettings) {
+            .navigationDestination(isPresented: $showingSettings) {
                 SettingsView()
             }
             .sheet(isPresented: $showingModelPicker) {
@@ -123,8 +123,8 @@ struct TranslateView: View {
                     playTranslationEnabled: $playTranslationEnabled,
                     autoTranslateEnabled: $autoTranslateEnabled,
                     detectLanguageEnabled: $detectLanguageEnabled,
-                    onOpenSettings: { openSheetAfterCardDismiss { showingSettings = true } },
-                    onOpenModelPicker: { openSheetAfterCardDismiss { showingModelPicker = true } },
+                    onOpenSettings: { openAfterCardDismiss { showingSettings = true } },
+                    onOpenModelPicker: { openAfterCardDismiss { showingModelPicker = true } },
                     onClear: {
                         showingMoreCard = false
                         nextTranslation()
@@ -181,6 +181,14 @@ struct TranslateView: View {
                 }
             }
             .onChange(of: detectLanguageEnabled) { _, value in settings.detectLanguage = value }
+            // ST2 (audit): the three switches now also live in
+            // Settings — re-read them on appear, or a change made
+            // there would not reach this page until relaunch.
+            .onAppear {
+                playTranslationEnabled = settings.playTranslation
+                autoTranslateEnabled = settings.autoTranslate
+                detectLanguageEnabled = settings.detectLanguage
+            }
         }
     }
 
@@ -543,7 +551,7 @@ struct TranslateView: View {
     /// Two sheets must not be true at once (SwiftUI only presents one),
     /// so the new sheet waits for the card's dismiss animation.
     @MainActor
-    private func openSheetAfterCardDismiss(_ present: @escaping () -> Void) {
+    private func openAfterCardDismiss(_ present: @escaping () -> Void) {
         showingMoreCard = false
         pendingSheetTask?.cancel()
         pendingSheetTask = Task {

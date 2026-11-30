@@ -465,10 +465,20 @@ struct SettingsView: View {
     /// moved here from the translate page. Defaults ON (see
     /// SettingsStore.applyGlossary).
     @State private var applyGlossary = SettingsStore().applyGlossary
-    @State private var showingGetStarted = false
+    /// ST2 (audit): the three language switches also live at the
+    /// top of Settings (preview 语言 section) — same store keys as
+    /// the translate page's "…" card, so both stay in sync.
+    @State private var playTranslation = SettingsStore().playTranslation
+    @State private var autoTranslate = SettingsStore().autoTranslate
+    @State private var detectLanguage = SettingsStore().detectLanguage
     @State private var showingModelPicker = false
-    @State private var showingVoiceView = false
     @State private var voiceConfigured = false
+    /// V1 (audit): the voice config form moved in from the deleted
+    /// voice page — same fields, same keychain store.
+    @State private var voiceAppIDField = ""
+    @State private var voiceTokenField = ""
+    @State private var voiceConfigMessage: String?
+    @State private var voiceConfigIsError = false
     @State private var qwenConfigured = false
     /// S13: whether either DeepSeek profile has a key (one key
     /// covers both DeepSeek options).
@@ -487,13 +497,12 @@ struct SettingsView: View {
     @State private var providerKeyConfigured = false
     @State private var providerKeySaved = false
     @State private var providerKeyError: String?
-    /// Item 14 (UI redesign): voice choice / speed / my voice live
-    /// in Settings now (the old voice tab is gone) — same
+    /// Item 14 (UI redesign): voice choice / speed live in
+    /// Settings now (the old voice tab is gone) — same
     /// VoiceSettings store as the voice page used, so both stay in
-    /// sync. hasMyVoice gates the "use my voice" toggle.
+    /// sync. hasMyVoice drives the "我的声音" row's state text.
     @State private var speakerID = VoiceSettings().speakerID
     @State private var speechRate = VoiceSettings().speechRate
-    @State private var useMyVoice = VoiceSettings().useMyVoice
     @State private var hasMyVoice = false
     /// S6: a keychain read fault is not "not configured" — when set,
     /// the settings page says so instead of showing 未配置.
@@ -504,6 +513,7 @@ struct SettingsView: View {
     @State private var seedFailure: (message: String, date: Date)?
     @State private var seedRetryMessage: String?
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
     @Query(sort: \TransformHistory.timestamp, order: .reverse) private var historyItems: [TransformHistory]
     private let settings = SettingsStore()
 
@@ -566,9 +576,9 @@ struct SettingsView: View {
     }
 
     /// S6 (voice): throwing load — a keychain fault must surface as
-    /// a read failure, not as "not configured". Re-run when the
-    /// voice sheet closes, so a just-saved config flips the status
-    /// row without leaving Settings.
+    /// a read failure, not as "not configured". Run once in .task;
+    /// a just-saved config flips the status row directly in
+    /// saveVoiceConfig, no re-read needed.
     private func refreshVoiceStatus() async {
         do {
             voiceConfigured = try await VolcanoVoiceStore.loadThrowing() != nil
@@ -578,393 +588,475 @@ struct SettingsView: View {
         }
     }
 
+    /// V1 (audit): voice config save — the old voice page's save,
+    /// minus the streaming-client teardown (no client lives here).
+    @MainActor
+    private func saveVoiceConfig() async {
+        let trimmedAppID = voiceAppIDField.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedToken = voiceTokenField.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            try await VolcanoVoiceStore.save(VolcanoVoiceConfig(appID: trimmedAppID, accessToken: trimmedToken))
+            voiceConfigured = true
+            voiceTokenField = ""
+            voiceConfigMessage = "已保存到钥匙串，只存这台手机。"
+            voiceConfigIsError = false
+        } catch {
+            voiceConfigMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            voiceConfigIsError = true
+        }
+    }
+
     private var spend: SpendCalculator.Summary {
         SpendCalculator.summary(for: historyItems)
     }
 
+    /// ST3 (audit): quota snapshot for the 额度 section — read
+    /// fresh on every body evaluation (UserDefaults reads).
+    private var quota: InterpretationQuotaStore.Snapshot {
+        InterpretationQuotaStore().snapshot()
+    }
+
+    /// ST3 (audit): same balance text as InterpretationView —
+    /// "¥X.XX（截至 yyyy-MM-dd）". A missing value reads as
+    /// unknown (S12), never as a stale hardcoded figure.
+    private func balanceDisplayText(balance: Double, asOf: Date?) -> String {
+        var text = "¥" + String(format: "%.2f", balance)
+        if let asOf {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyy-MM-dd"
+            text += "（截至 " + formatter.string(from: asOf) + "）"
+        }
+        return text
+    }
+
     var body: some View {
-        NavigationStack {
-            Form {
-                // S25: a failed first-launch seeding used to surface
-                // only as "Key 未配置 / 地址无效" on every screen.
-                if let seedFailure {
-                    Section("初始化失败") {
-                        Text("启动时没能写入默认模型和模板（\(seedFailure.date.formatted(date: .abbreviated, time: .shortened))），各页面可能报 Key 未配置或地址无效。下次启动会自动再试，也可以现在重试。")
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                        Text(seedFailure.message)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                        Button("重试初始化") {
-                            Task { @MainActor in
-                                do {
-                                    try Bootstrap.seedDefaultsIfNeeded(context: modelContext)
-                                    BootstrapSeedStatus.clear()
-                                    self.seedFailure = nil
-                                    seedRetryMessage = "初始化成功，默认模型和模板已补齐。"
-                                } catch {
-                                    BootstrapSeedStatus.record(error.localizedDescription)
-                                    self.seedFailure = BootstrapSeedStatus.load()
-                                    seedRetryMessage = nil
-                                }
+        Form {
+            // S25: a failed first-launch seeding used to surface
+            // only as "Key 未配置 / 地址无效" on every screen.
+            if let seedFailure {
+                Section("初始化失败") {
+                    Text("启动时没能写入默认模型和模板（\(seedFailure.date.formatted(date: .abbreviated, time: .shortened))），各页面可能报 Key 未配置或地址无效。下次启动会自动再试，也可以现在重试。")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                    Text(seedFailure.message)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Button("重试初始化") {
+                        Task { @MainActor in
+                            do {
+                                try Bootstrap.seedDefaultsIfNeeded(context: modelContext)
+                                BootstrapSeedStatus.clear()
+                                self.seedFailure = nil
+                                seedRetryMessage = "初始化成功，默认模型和模板已补齐。"
+                            } catch {
+                                BootstrapSeedStatus.record(error.localizedDescription)
+                                self.seedFailure = BootstrapSeedStatus.load()
+                                seedRetryMessage = nil
                             }
                         }
-                        if let seedRetryMessage {
-                            Text(seedRetryMessage)
-                                .font(.footnote)
-                                .foregroundStyle(.green)
-                        }
+                    }
+                    if let seedRetryMessage {
+                        Text(seedRetryMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.green)
                     }
                 }
-                Section("模型") {
+            }
+            Section("语言") {
+                Toggle("播放翻译", isOn: $playTranslation)
+                    .onChange(of: playTranslation) { _, value in
+                        settings.playTranslation = value
+                    }
+                Toggle("自动翻译", isOn: $autoTranslate)
+                    .onChange(of: autoTranslate) { _, value in
+                        settings.autoTranslate = value
+                    }
+                Toggle("检测语言", isOn: $detectLanguage)
+                    .onChange(of: detectLanguage) { _, value in
+                        settings.detectLanguage = value
+                    }
+            }
+
+            Section("额度") {
+                HStack {
+                    Text("今日对话 / 连续模式")
+                    Spacer()
+                    Text("\(quota.liveSessionsToday) 次")
+                        .foregroundStyle(.secondary)
+                }
+                HStack {
+                    Text("今日连续模式用时")
+                    Spacer()
+                    Text(String(format: "%.1f 分钟", quota.liveMinutesToday))
+                        .foregroundStyle(.secondary)
+                }
+                HStack {
+                    Text("识别试用剩")
+                    Spacer()
+                    Text(String(format: "%.1f 小时", quota.asrMinutesRemaining / 60.0))
+                        .foregroundStyle(quota.asrWarning ? .orange : .secondary)
+                }
+                HStack {
+                    Text("合成试用剩")
+                    Spacer()
+                    Text("\(quota.ttsCharsRemaining) 字")
+                        .foregroundStyle(quota.ttsWarning ? .orange : .secondary)
+                }
+                HStack {
+                    Text("账户余额")
+                    Spacer()
+                    if let balance = quota.balanceYuan {
+                        Text(balanceDisplayText(balance: balance, asOf: quota.balanceAsOf))
+                            .foregroundStyle(balance < 5 ? .orange : .secondary)
+                    } else {
+                        Text("未知（2026-11-25 最后一次记录 ¥2.36）")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                // S12: the balance has no query API — update it by
+                // hand from the voice console; it shows in the
+                // 账户余额 row above, with the date it was entered.
+                HStack {
+                    Text("账户余额（元）")
+                    TextField("如 2.36", text: $balanceInput)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                    Button("保存") {
+                        if let value = Double(balanceInput.trimmingCharacters(in: .whitespaces)) {
+                            InterpretationQuotaStore().setBalance(value)
+                            balanceSaved = true
+                            balanceInput = ""
+                        }
+                    }
+                    .disabled(Double(balanceInput.trimmingCharacters(in: .whitespaces)) == nil)
+                }
+                if balanceSaved {
+                    Text("余额已更新，账户余额行会显示这个数和今天的日期。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                // ST9 (audit): the DeepSeek spend rows live here,
+                // hidden until the first call — same as the preview's
+                // spendRows (shown only when requests > 0).
+                if spend.requests > 0 {
                     HStack {
-                        Text("当前模型")
+                        Text("DeepSeek 调用")
                         Spacer()
-                        Text(currentModelName)
+                        Text("\(spend.requests) 次")
                             .foregroundStyle(.secondary)
                     }
-                    Button {
-                        showingModelPicker = true
-                    } label: {
-                        Label("选择模型", systemImage: "cpu")
-                    }
-                    // M1: the app previously had no way to save a
-                    // DeepSeek key at all — only loads — so the main
-                    // model could never be called after install.
-                    if isCurrentModelQwenMT {
-                        Text("Qwen-MT 用下面的 DashScope Key，不用在这里填。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let profileID = apiKeyProfileID {
-                        HStack {
-                            Text("API Key")
-                            Spacer()
-                            Text(providerKeyConfigured ? "已配置" : "未配置")
-                                .foregroundStyle(providerKeyConfigured ? .green : .orange)
-                        }
-                        SecureField(profileID == currentProfileID ? "粘贴当前模型的 API Key" : "粘贴 DeepSeek API Key（切回 DeepSeek 时用）", text: $providerKey)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        Button("保存 Key") {
-                            Task {
-                                guard let key = ProviderKeyStore.normalized(providerKey) else { return }
-                                do {
-                                    try await ProviderKeyStore.saveKey(key, profileID: profileID)
-                                    providerKeyConfigured = true
-                                    providerKeySaved = true
-                                    providerKeyError = nil
-                                    providerKey = ""
-                                } catch {
-                                    providerKeyError = "保存失败：\(error.localizedDescription)"
-                                }
-                            }
-                        }
-                        .disabled(ProviderKeyStore.normalized(providerKey) == nil)
-                        if providerKeySaved {
-                            Text("已保存到钥匙串。Key 只存手机钥匙串，不进代码。")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                        if let providerKeyError {
-                            Text(providerKeyError)
-                                .font(.footnote)
-                                .foregroundStyle(.red)
-                        }
-                        if let keychainReadError {
-                            Text(keychainReadError)
-                                .font(.footnote)
-                                .foregroundStyle(.red)
-                        }
-                        if !providerKeyConfigured {
-                            Text("没配 Key 时翻译会报“缺少 API Key”，先在这里粘贴保存。")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-
-                Section("语音") {
                     HStack {
-                        Text("豆包语音")
+                        Text("Token")
                         Spacer()
-                        Text(voiceConfigured ? "已配置" : "未配置")
-                            .foregroundStyle(voiceConfigured ? .green : .orange)
-                    }
-                    if let keychainReadError {
-                        Text(keychainReadError)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
-                    Button {
-                        showingVoiceView = true
-                    } label: {
-                        Label("语音设置", systemImage: "mic")
-                    }
-                    // S12: the balance has no query API — update it by
-                    // hand from the voice console; the interpretation
-                    // page shows it with the date it was entered.
-                    HStack {
-                        Text("账户余额（元）")
-                        TextField("如 2.36", text: $balanceInput)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                        Button("保存") {
-                            if let value = Double(balanceInput.trimmingCharacters(in: .whitespaces)) {
-                                InterpretationQuotaStore().setBalance(value)
-                                balanceSaved = true
-                                balanceInput = ""
-                            }
-                        }
-                        .disabled(Double(balanceInput.trimmingCharacters(in: .whitespaces)) == nil)
-                    }
-                    if balanceSaved {
-                        Text("余额已更新，同传页会显示这个数和今天的日期。")
-                            .font(.footnote)
+                        Text("\(spend.totalTokens)（输入 \(spend.promptTokens) / 输出 \(spend.completionTokens)）")
                             .foregroundStyle(.secondary)
                     }
-                }
-
-                Section("声音") {
-                    Picker("声音", selection: $speakerID) {
-                        Section("女声") {
-                            ForEach(DoubaoSpeaker.all.filter { $0.gender == .female }) { speaker in
-                                Text(speaker.name).tag(speaker.id)
-                            }
-                        }
-                        Section("男声") {
-                            ForEach(DoubaoSpeaker.all.filter { $0.gender == .male }) { speaker in
-                                Text(speaker.name).tag(speaker.id)
-                            }
-                        }
-                    }
-                    .onChange(of: speakerID) { _, value in
-                        var settings = VoiceSettings()
-                        settings.speakerID = value
-                    }
                     HStack {
-                        Text("语速")
-                        Slider(value: $speechRate, in: 0.5...2.0, step: 0.05)
-                            .onChange(of: speechRate) { _, value in
-                                var settings = VoiceSettings()
-                                settings.speechRate = value
-                            }
-                        Text("×\(String(format: "%.2f", speechRate))")
-                            .monospacedDigit()
-                    }
-                }
-
-                Section("我的声音") {
-                    NavigationLink("我的声音") {
-                        MyVoiceView()
-                    }
-                    Toggle("用我的声音朗读", isOn: $useMyVoice)
-                        .disabled(!hasMyVoice)
-                        .onChange(of: useMyVoice) { _, value in
-                            var settings = VoiceSettings()
-                            settings.useMyVoice = value
-                        }
-                    if !hasMyVoice {
-                        Text("录 10–30 秒就能复刻自己的声音。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Section("Qwen-MT 备用") {
-                    HStack {
-                        Text("DashScope Key")
+                        Text("估算花费")
                         Spacer()
-                        Text(qwenConfigured ? "已配置" : "未配置")
-                            .foregroundStyle(qwenConfigured ? .green : .orange)
+                        Text("约 ¥\(String(format: "%.2f", spend.costYuan))")
+                            .foregroundStyle(.secondary)
                     }
-                    if let keychainReadError {
-                        Text(keychainReadError)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
+                }
+                Text("识别 20 小时、合成 20000 字试用到 2027-05-25；超量按量后付费，余额不足会停。连续模式进行中，左上角会显示预计消耗。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("模型") {
+                HStack {
+                    Text("当前模型")
+                    Spacer()
+                    Text(currentModelName)
+                        .foregroundStyle(.secondary)
+                }
+                Button {
+                    showingModelPicker = true
+                } label: {
+                    HStack {
+                        Text("选择模型")
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .foregroundStyle(.secondary)
                     }
-                    SecureField("粘贴 DashScope API Key", text: $dashScopeKey)
+                    .foregroundStyle(.primary)
+                }
+                // M1: the app previously had no way to save a
+                // DeepSeek key at all — only loads — so the main
+                // model could never be called after install.
+                if let profileID = apiKeyProfileID {
+                    HStack {
+                        Text("API Key")
+                        Spacer()
+                        Text(providerKeyConfigured ? "已配置" : "未配置")
+                            .foregroundStyle(providerKeyConfigured ? .green : .orange)
+                    }
+                    SecureField(profileID == currentProfileID ? "粘贴当前模型的 API Key" : "粘贴 DeepSeek API Key（切回 DeepSeek 时用）", text: $providerKey)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     Button("保存 Key") {
                         Task {
-                            let key = dashScopeKey.trimmingCharacters(in: .whitespacesAndNewlines)
-                            guard !key.isEmpty else { return }
+                            guard let key = ProviderKeyStore.normalized(providerKey) else { return }
                             do {
-                                try await DashScopeStore.saveKey(key)
-                                qwenConfigured = true
-                                dashScopeSaved = true
-                                dashScopeError = nil
-                                dashScopeKey = ""
+                                try await ProviderKeyStore.saveKey(key, profileID: profileID)
+                                providerKeyConfigured = true
+                                providerKeySaved = true
+                                providerKeyError = nil
+                                providerKey = ""
                             } catch {
-                                dashScopeError = "保存失败：\(error.localizedDescription)"
+                                providerKeyError = "保存失败：\(error.localizedDescription)"
                             }
                         }
                     }
-                    .disabled(dashScopeKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    if dashScopeSaved {
-                        Text("已保存到钥匙串。DeepSeek 出错时，Qwen-MT 会自动顶上。")
+                    .disabled(ProviderKeyStore.normalized(providerKey) == nil)
+                    if providerKeySaved {
+                        Text("已保存到钥匙串。Key 只存手机钥匙串，不进代码。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    if let dashScopeError {
-                        Text(dashScopeError)
+                    if let providerKeyError {
+                        Text(providerKeyError)
                             .font(.footnote)
                             .foregroundStyle(.red)
                     }
-                    TextField("业务空间 ID（可选）", text: $dashScopeWorkspaceID)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    Button("保存业务空间 ID") {
-                        Task {
-                            do {
-                                try await DashScopeStore.saveWorkspaceID(dashScopeWorkspaceID.trimmingCharacters(in: .whitespacesAndNewlines))
-                                workspaceSaved = true
-                            } catch {
-                                dashScopeError = "保存失败：\(error.localizedDescription)"
-                            }
-                        }
+                    if let keychainReadError {
+                        Text(keychainReadError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
                     }
-                    // S18: a mistyped workspace ID had no way back —
-                    // add a clear path (back to the default domain).
-                    Button("清除业务空间 ID", role: .destructive) {
-                        Task {
-                            do {
-                                try await DashScopeStore.clearWorkspaceID()
-                                dashScopeWorkspaceID = ""
-                                workspaceSaved = false
-                            } catch {
-                                dashScopeError = "清除失败：\(error.localizedDescription)"
-                            }
-                        }
-                    }
-                    if workspaceSaved {
-                        Text("业务空间 ID 已保存到钥匙串。留空时用默认域名，一样能用。")
+                    if !providerKeyConfigured {
+                        Text("没配 Key 时翻译会报“缺少 API Key”，先在这里粘贴保存。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    Text("Qwen-MT 是备用翻译：DeepSeek 挂了它顶上，平时不用。Key 只存手机钥匙串，不进代码。")
+                }
+                if isCurrentModelQwenMT {
+                    Text("Qwen-MT 用下面的 DashScope Key，不用在这里填。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+            }
 
-                Section("记录") {
-                    NavigationLink("历史记录") {
-                        HistoryView()
-                    }
-                    NavigationLink("生词本") {
-                        VocabView()
-                    }
-                    // Item 14: glossary lives in Settings now. The
-                    // editor shows the stored entries; candidates
-                    // (terms extracted from input text) only come from
-                    // the translate page, so here it is an empty list.
-                    NavigationLink("术语表") {
-                        GlossaryEditorView(candidates: [])
-                    }
-                    // Item 3 (UI redesign): the "apply glossary"
-                    // switch moved here from the translate page.
-                    Toggle("翻译时应用术语表", isOn: $applyGlossary)
-                        .onChange(of: applyGlossary) { _, value in
-                            settings.applyGlossary = value
-                        }
+            Section("Qwen-MT 备用") {
+                HStack {
+                    Text("DashScope Key")
+                    Spacer()
+                    Text(qwenConfigured ? "已配置" : "未配置")
+                        .foregroundStyle(qwenConfigured ? .green : .orange)
                 }
+                if let keychainReadError {
+                    Text(keychainReadError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+                SecureField("粘贴 DashScope API Key", text: $dashScopeKey)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("保存 Key") {
+                    Task {
+                        let key = dashScopeKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !key.isEmpty else { return }
+                        do {
+                            try await DashScopeStore.saveKey(key)
+                            qwenConfigured = true
+                            dashScopeSaved = true
+                            dashScopeError = nil
+                            dashScopeKey = ""
+                        } catch {
+                            dashScopeError = "保存失败：\(error.localizedDescription)"
+                        }
+                    }
+                }
+                .disabled(dashScopeKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if dashScopeSaved {
+                    Text("已保存到钥匙串。DeepSeek 出错时，Qwen-MT 会自动顶上。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                if let dashScopeError {
+                    Text(dashScopeError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+                TextField("业务空间 ID（可选）", text: $dashScopeWorkspaceID)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("保存业务空间 ID") {
+                    Task {
+                        do {
+                            try await DashScopeStore.saveWorkspaceID(dashScopeWorkspaceID.trimmingCharacters(in: .whitespacesAndNewlines))
+                            workspaceSaved = true
+                        } catch {
+                            dashScopeError = "保存失败：\(error.localizedDescription)"
+                        }
+                    }
+                }
+                if workspaceSaved {
+                    Text("业务空间 ID 已保存到钥匙串。留空时用默认域名，一样能用。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Text("Qwen-MT 是备用翻译：DeepSeek 挂了它顶上，平时不用。Key 只存手机钥匙串，不进代码。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
 
-                Section("DeepSeek 花费") {
-                    if spend.requests == 0 {
-                        Text("暂无 DeepSeek 使用记录。")
+            Section("语音") {
+                HStack {
+                    Text("豆包语音")
+                    Spacer()
+                    Text(voiceConfigured ? "已配置" : "未配置")
+                        .foregroundStyle(voiceConfigured ? .green : .orange)
+                }
+                if let keychainReadError {
+                    Text(keychainReadError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+                // V1 (audit): no standalone voice page anymore —
+                // the config form lives here, as in the preview.
+                TextField("AppID（火山语音控制台）", text: $voiceAppIDField)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                SecureField("Access Token", text: $voiceTokenField)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("保存语音配置") {
+                    Task { await saveVoiceConfig() }
+                }
+                .disabled(voiceAppIDField.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || voiceTokenField.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if let voiceConfigMessage {
+                    Text(voiceConfigMessage)
+                        .font(.footnote)
+                        .foregroundStyle(voiceConfigIsError ? .red : .secondary)
+                }
+                Picker("声音", selection: $speakerID) {
+                    Section("女声") {
+                        ForEach(DoubaoSpeaker.all.filter { $0.gender == .female }) { speaker in
+                            Text(speaker.name).tag(speaker.id)
+                        }
+                    }
+                    Section("男声") {
+                        ForEach(DoubaoSpeaker.all.filter { $0.gender == .male }) { speaker in
+                            Text(speaker.name).tag(speaker.id)
+                        }
+                    }
+                }
+                .onChange(of: speakerID) { _, value in
+                    var settings = VoiceSettings()
+                    settings.speakerID = value
+                }
+                HStack {
+                    Text("语速")
+                    Slider(value: $speechRate, in: 0.5...2.0, step: 0.05)
+                        .onChange(of: speechRate) { _, value in
+                            var settings = VoiceSettings()
+                            settings.speechRate = value
+                        }
+                    Text("×\(String(format: "%.2f", speechRate))")
+                        .monospacedDigit()
+                }
+                Picker("语气模式", selection: $tone) {
+                    ForEach(TranslationTone.allCases) { tone in
+                        Text(tone.title).tag(tone)
+                    }
+                }
+                .onChange(of: tone) { _, value in
+                    settings.translationTone = value
+                }
+                // S16: the preview's "默认翻译语言" free-text field
+                // is not added back — no screen ever read it (every
+                // translation passes its target explicitly, and
+                // PromptContext defaults to the constant), so
+                // typing in it silently did nothing.
+            }
+
+            Section("我的声音") {
+                NavigationLink {
+                    MyVoiceView()
+                } label: {
+                    HStack {
+                        Text("我的声音")
+                        Spacer()
+                        Text(hasMyVoice ? "已创建" : "未创建")
                             .foregroundStyle(.secondary)
-                    } else {
-                        HStack {
-                            Text("调用次数")
-                            Spacer()
-                            Text("\(spend.requests) 次")
-                        }
-                        HStack {
-                            Text("Token")
-                            Spacer()
-                            Text("\(spend.totalTokens)（输入 \(spend.promptTokens) / 输出 \(spend.completionTokens)）")
-                        }
-                        HStack {
-                            Text("估算花费")
-                            Spacer()
-                            Text("约 ¥\(String(format: "%.2f", spend.costYuan))")
-                        }
-                        Text("按 DeepSeek 官网高峰价估算；闲时半价、缓存命中更便宜。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
                     }
                 }
+                Text("录 10–30 秒就能复刻自己的声音，朗读和连续模式会优先用它。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
 
-                Section("偏好设置") {
-                    Picker("语气", selection: $tone) {
-                        ForEach(TranslationTone.allCases) { tone in
-                            Text(tone.title).tag(tone)
-                        }
-                    }
-                    .onChange(of: tone) { _, value in
-                        settings.translationTone = value
-                    }
-                    // S16: the "默认翻译语言" free-text field was
-                    // removed — no screen ever read it (every
-                    // translation passes its target explicitly, and
-                    // PromptContext defaults to the constant), so
-                    // typing in it silently did nothing.
+            Section("记录") {
+                NavigationLink("历史记录") {
+                    HistoryView()
                 }
+                NavigationLink("生词本") {
+                    VocabView()
+                }
+                // Item 14: glossary lives in Settings now. The
+                // editor shows the stored entries; candidates
+                // (terms extracted from input text) only come from
+                // the translate page, so here it is an empty list.
+                NavigationLink("术语表") {
+                    GlossaryEditorView(candidates: [])
+                }
+                // Item 3 (UI redesign): the "apply glossary"
+                // switch moved here from the translate page.
+                Toggle("翻译时应用术语表", isOn: $applyGlossary)
+                    .onChange(of: applyGlossary) { _, value in
+                        settings.applyGlossary = value
+                    }
+            }
 
-                Section("帮助") {
-                    Button {
-                        showingGetStarted = true
-                    } label: {
-                        Label("新手引导", systemImage: "questionmark.circle")
-                    }
-                }
+        }
+        // Item 14 (UI redesign): card-style Settings, Apple
+        // style — rounded inset-grouped cards.
+        .listStyle(.insetGrouped)
+        .navigationTitle("设置")
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                Button("‹ 首页") { dismiss() }
             }
-            // Item 14 (UI redesign): card-style Settings, Apple
-            // style — rounded inset-grouped cards.
-            .listStyle(.insetGrouped)
-            .navigationTitle("设置")
-            .sheet(isPresented: $showingGetStarted) {
-                GetStartedGuideView {
-                    showingGetStarted = false
-                }
+        }
+        .sheet(isPresented: $showingModelPicker) {
+            ModelPickerSheet()
+        }
+        .task {
+            // ST7: whether a cloned voice exists drives the
+            // "我的声音" row's state text.
+            hasMyVoice = await QwenVoiceStore.loadVoiceID() != nil
+            // S25: surface a recorded seeding failure, if any.
+            seedFailure = BootstrapSeedStatus.load()
+            // S6: throwing loads — a keychain fault must surface
+            // as a read failure, not as "not configured".
+            await refreshVoiceStatus()
+            do {
+                qwenConfigured = try await DashScopeStore.loadKeyThrowing() != nil
+            } catch {
+                qwenConfigured = false
+                keychainReadError = "钥匙串读取失败：\(error.localizedDescription)"
             }
-            .sheet(isPresented: $showingModelPicker) {
-                ModelPickerSheet()
-            }
-            .sheet(isPresented: $showingVoiceView) {
-                VoiceView()
-            }
-            .task {
-                // Item 14: whether a cloned voice exists gates the
-                // "use my voice" toggle.
-                hasMyVoice = await QwenVoiceStore.loadVoiceID() != nil
-                // S25: surface a recorded seeding failure, if any.
-                seedFailure = BootstrapSeedStatus.load()
-                // S6: throwing loads — a keychain fault must surface
-                // as a read failure, not as "not configured".
-                await refreshVoiceStatus()
-                do {
-                    qwenConfigured = try await DashScopeStore.loadKeyThrowing() != nil
-                } catch {
-                    qwenConfigured = false
-                    keychainReadError = "钥匙串读取失败：\(error.localizedDescription)"
-                }
-                // S13: one DeepSeek key covers both DeepSeek options.
-                // await may not sit on the right of ||, so each side
-                // is awaited into a local first.
-                let flashKey = await ProviderKeyStore.hasKey(profileID: RunseConstants.defaultProfileID)
-                let proKey = await ProviderKeyStore.hasKey(profileID: RunseConstants.deepSeekProProfileID)
-                deepSeekConfigured = flashKey || proKey
-                dashScopeWorkspaceID = await DashScopeStore.loadWorkspaceID() ?? ""
-                refreshProviderKeyStatus()
-            }
-            .onChange(of: showingModelPicker) { _, isShowing in
-                if !isShowing { refreshProviderKeyStatus() }
-            }
-            .onChange(of: showingVoiceView) { _, isShowing in
-                if !isShowing { Task { await refreshVoiceStatus() } }
-            }
+            // S13: one DeepSeek key covers both DeepSeek options.
+            // await may not sit on the right of ||, so each side
+            // is awaited into a local first.
+            let flashKey = await ProviderKeyStore.hasKey(profileID: RunseConstants.defaultProfileID)
+            let proKey = await ProviderKeyStore.hasKey(profileID: RunseConstants.deepSeekProProfileID)
+            deepSeekConfigured = flashKey || proKey
+            dashScopeWorkspaceID = await DashScopeStore.loadWorkspaceID() ?? ""
+            refreshProviderKeyStatus()
+        }
+        .onAppear {
+            // S15: refresh on every appear — after cloning or
+            // deleting a voice in MyVoiceView and coming back, the
+            // row state would otherwise stay stale until relaunch.
+            Task { hasMyVoice = await QwenVoiceStore.loadVoiceID() != nil }
+        }
+        .onChange(of: showingModelPicker) { _, isShowing in
+            if !isShowing { refreshProviderKeyStatus() }
         }
     }
 }
