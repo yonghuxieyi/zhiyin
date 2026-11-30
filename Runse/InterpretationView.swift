@@ -34,7 +34,7 @@ struct InterpretationView: View {
                     Section { ProgressView("正在检查语音配置") }
                 } else if config == nil {
                     Section("语音未配置") {
-                        Text("同传走火山豆包语音。AppID 和 Access Token 在“语音”页填一次，只存手机钥匙串。")
+                        Text("同传走火山豆包语音。AppID 和 Access Token 在设置 → 语音设置里填一次，只存手机钥匙串。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }

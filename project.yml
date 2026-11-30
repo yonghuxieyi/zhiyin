@@ -81,6 +81,10 @@ targets:
         # encryption is used. Declaring this lets TestFlight skip the
         # export-compliance prompt on every upload.
         ITSAppUsesNonExemptEncryption: false
+        # 闪退根因：iOS 没有这两条权限说明时，一碰相机/麦克风就
+        # 直接杀 App。文案与 Runse/Info.plist 里的原话一致。
+        NSCameraUsageDescription: 拍照翻译需要使用相机拍摄要翻译的文字。
+        NSMicrophoneUsageDescription: 语音翻译需要使用麦克风录制你说的话。
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yonghuxieyi.zhiyin

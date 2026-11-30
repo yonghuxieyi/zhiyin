@@ -10,6 +10,7 @@ import UIKit
 /// the keychain; without them this screen shows the setup form.
 struct VoiceView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
     @Query(sort: \ProviderProfile.name) private var profiles: [ProviderProfile]
     @Query(sort: \PromptTemplate.name) private var templates: [PromptTemplate]
     @Query(sort: \GlossaryEntry.sourceTerm) private var glossaryEntries: [GlossaryEntry]
@@ -208,6 +209,11 @@ struct VoiceView: View {
                 }
             }
             .navigationTitle("语音")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
             .task {
                 config = await VolcanoVoiceStore.load()
                 configChecked = true

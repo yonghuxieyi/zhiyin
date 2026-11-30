@@ -463,6 +463,7 @@ struct SettingsView: View {
     @State private var tone = SettingsStore().translationTone
     @State private var showingGetStarted = false
     @State private var showingModelPicker = false
+    @State private var showingVoiceView = false
     @State private var voiceConfigured = false
     @State private var qwenConfigured = false
     /// S13: whether either DeepSeek profile has a key (one key
@@ -557,6 +558,19 @@ struct SettingsView: View {
             } else {
                 providerKeyConfigured = false
             }
+        }
+    }
+
+    /// S6 (voice): throwing load — a keychain fault must surface as
+    /// a read failure, not as "not configured". Re-run when the
+    /// voice sheet closes, so a just-saved config flips the status
+    /// row without leaving Settings.
+    private func refreshVoiceStatus() async {
+        do {
+            voiceConfigured = try await VolcanoVoiceStore.loadThrowing() != nil
+        } catch {
+            voiceConfigured = false
+            keychainReadError = "钥匙串读取失败：\(error.localizedDescription)"
         }
     }
 
@@ -678,10 +692,10 @@ struct SettingsView: View {
                             .font(.footnote)
                             .foregroundStyle(.red)
                     }
-                    if !voiceConfigured {
-                        Text("去“语音”页填 AppID 和 Access Token（只存钥匙串）。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                    Button {
+                        showingVoiceView = true
+                    } label: {
+                        Label("语音设置", systemImage: "mic")
                     }
                     // S12: the balance has no query API — update it by
                     // hand from the voice console; the interpretation
@@ -908,6 +922,9 @@ struct SettingsView: View {
             .sheet(isPresented: $showingModelPicker) {
                 ModelPickerSheet()
             }
+            .sheet(isPresented: $showingVoiceView) {
+                VoiceView()
+            }
             .task {
                 // Item 14: whether a cloned voice exists gates the
                 // "use my voice" toggle.
@@ -916,12 +933,7 @@ struct SettingsView: View {
                 seedFailure = BootstrapSeedStatus.load()
                 // S6: throwing loads — a keychain fault must surface
                 // as a read failure, not as "not configured".
-                do {
-                    voiceConfigured = try await VolcanoVoiceStore.loadThrowing() != nil
-                } catch {
-                    voiceConfigured = false
-                    keychainReadError = "钥匙串读取失败：\(error.localizedDescription)"
-                }
+                await refreshVoiceStatus()
                 do {
                     qwenConfigured = try await DashScopeStore.loadKeyThrowing() != nil
                 } catch {
@@ -939,6 +951,9 @@ struct SettingsView: View {
             }
             .onChange(of: showingModelPicker) { _, isShowing in
                 if !isShowing { refreshProviderKeyStatus() }
+            }
+            .onChange(of: showingVoiceView) { _, isShowing in
+                if !isShowing { Task { await refreshVoiceStatus() } }
             }
         }
     }
