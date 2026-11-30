@@ -388,6 +388,17 @@ struct FaceToFaceView: View {
                     }
                     Spacer()
                 }
+                // S1: the hint under the mic, like the preview —
+                // tap to start/stop, long-press 1 s for continuous.
+                // Solo mode only: in continuous mode tap/long-press
+                // mean pause/resume and exit instead.
+                if !isContinuousMode {
+                    Text("点一下开始，再点一下关闭 · 长按 1 秒进入连续对话")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                }
                 errorBlock
             }
             .padding()
