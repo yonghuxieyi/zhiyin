@@ -50,7 +50,6 @@ struct TranslateView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    docEntry
                     languageCard
                     inputCard
 
@@ -109,6 +108,12 @@ struct TranslateView: View {
             }
             .navigationTitle("翻译")
             .toolbar {
+                // Item 3 (UI redesign): the doc entry is a white capsule
+                // centered in the top bar, between the round list / "..."
+                // buttons and the same height as their diameter (44 pt).
+                ToolbarItem(placement: .principal) {
+                    docEntry
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
                         showingFavorites = true
@@ -476,17 +481,27 @@ struct TranslateView: View {
         .liquidGlass(in: RoundedRectangle(cornerRadius: 16))
     }
 
-    /// Item 3 (UI redesign): document entry at the top center of the
-    /// home page — just the two characters 文档 with an icon.
+    /// Item 3 (UI redesign): document entry as a white capsule in the
+    /// top bar — teal doc icon + 文档, same height (44 pt) as the round
+    /// list / "..." toolbar buttons it sits between. Still opens PDFView.
     private var docEntry: some View {
         NavigationLink {
             PDFView()
         } label: {
-            Label("文档", systemImage: "doc.text")
-                .font(.headline)
+            Label {
+                Text("文档")
+            } icon: {
+                Image(systemName: "doc.text")
+                    .foregroundStyle(.accentColor)
+            }
+            .font(.headline)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 16)
+            .frame(height: 44)
+            .background(.white, in: Capsule())
+            .shadow(color: .black.opacity(0.08), radius: 4, x: 0, y: 1)
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: .infinity, alignment: .center)
     }
 
     private var targetLanguage: String {
