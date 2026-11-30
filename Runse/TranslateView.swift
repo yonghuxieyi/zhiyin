@@ -492,7 +492,7 @@ struct TranslateView: View {
                 Text("文档")
             } icon: {
                 Image(systemName: "doc.text")
-                    .foregroundStyle(.accentColor)
+                    .foregroundStyle(Color.accentColor)
             }
             .font(.headline)
             .foregroundStyle(.primary)
