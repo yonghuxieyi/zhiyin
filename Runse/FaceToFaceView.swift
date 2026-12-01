@@ -371,7 +371,11 @@ struct FaceToFaceView: View {
             }
             singleMicButton
                 .padding(.top, 24)
-                .padding(.bottom, 8)
+                // 1.4-6: the gap from the mic's bottom edge to the
+                // pill, measured off the Apple single-mode shot
+                // (mic bottom 811pt, pill top 849pt = ~38pt). The
+                // old 8pt left the mic almost touching the pill.
+                .padding(.bottom, 38)
             errorBlock
         }
         .background(Color(.systemGroupedBackground))
