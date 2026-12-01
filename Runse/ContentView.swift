@@ -37,6 +37,8 @@ struct ContentView: View {
                 .tag(Tab.conversation)
         }
         .toolbar(.hidden, for: .tabBar)
+        // iOS 26: .toolbar(.hidden, for: .tabBar) alone leaves the floating tab bar glass visible as a big empty capsule below the pill; .toolbarVisibility is what actually hides it.
+        .toolbarVisibility(.hidden, for: .tabBar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Item 13: the document page hides the pill, so the
             // inset collapses with it and the document gets the
