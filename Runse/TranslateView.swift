@@ -18,7 +18,7 @@ struct TranslateView: View {
     @State private var direction: TranslationDirection = .auto
     @State private var segments: [SegmentRow] = []
     /// Item 2: the input text the shown segments were translated from.
-    /// "下一个" / ✓ start a translation when the input differs from it.
+    /// ✓ starts a translation when the input differs from it.
     @State private var lastTranslatedInput = ""
     @State private var isTranslating = false
     // S24: stored handle for the run — the 取消 button cancels it
@@ -26,12 +26,10 @@ struct TranslateView: View {
     // actually stops; finished segments stay on screen).
     @State private var translationTask: Task<Void, Never>?
     @State private var errorMessage: String?
-    @State private var didCopy = false
     @State private var fallbackUsed = false
     @State private var savedVocabIDs: Set<UUID> = []
     @State private var showingFavorites = false
     @State private var showingSettings = false
-    @State private var showingFullscreen = false
     /// Item 5: language-card toggles (Apple Translate style) — persisted
     /// in SettingsStore, same pattern as `translationTone` there.
     @State private var playTranslationEnabled = SettingsStore().playTranslation
@@ -50,16 +48,6 @@ struct TranslateView: View {
                 VStack(spacing: 16) {
                     translationCard
 
-                    // H5 (audit): bottom hint under the card, preview
-                    // #resultNote verbatim. The preview swaps this text
-                    // when a sentence is outside its demo dictionary;
-                    // the real app calls the cloud model, so the
-                    // initial text stays.
-                    Text("输入文字后右上角会出现 ✓，点它或卡片右下的“下一个”开始翻译；点星标收藏的译文会存进左上角列表打开的收藏页（上面个人收藏、下面最近项目）。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
                     if fallbackUsed {
                         Text("部分段落由 Qwen-MT 备用完成（DeepSeek 出错）。")
                             .font(.footnote)
@@ -75,6 +63,9 @@ struct TranslateView: View {
                 }
                 .padding()
             }
+            // A8 (Apple round): the page is light grey like Apple's
+            // (~#f2f2f7); the card below stays white.
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("翻译")
             .toolbar {
                 // Item 3 (UI redesign): the doc entry is a white capsule
@@ -134,23 +125,6 @@ struct TranslateView: View {
                     onOpenSettings: { openAfterCardDismiss { showingSettings = true } }
                 )
             }
-            .fullScreenCover(isPresented: $showingFullscreen) {
-                NavigationStack {
-                    ScrollView {
-                        Text(segments.map(\.translation).joined(separator: "\n"))
-                            .font(.title2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding()
-                    }
-                    .navigationTitle("译文")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("完成") { showingFullscreen = false }
-                        }
-                    }
-                }
-            }
             .task {
                 voiceConfig = await VolcanoVoiceStore.load()
             }
@@ -162,8 +136,6 @@ struct TranslateView: View {
                 if isSpeaking {
                     stopPlayback()
                 }
-                copyResetTask?.cancel()
-                copyResetTask = nil
                 // Item 5: a delayed sheet open / auto-translate must not
                 // fire after leaving the page.
                 pendingSheetTask?.cancel()
@@ -172,7 +144,6 @@ struct TranslateView: View {
                 autoTranslateTask = nil
             }
             .onChange(of: inputText) { _, _ in
-                didCopy = false
                 scheduleAutoTranslate()
             }
             .onChange(of: playTranslationEnabled) { _, value in settings.playTranslation = value }
@@ -195,10 +166,21 @@ struct TranslateView: View {
         }
     }
 
+    /// A3/A5/A6 (Apple round): Apple's Translate teal, measured off
+    /// the Apple home screenshot (language name / swap arrows
+    /// ~#0ABCCC). The pill's selected teal is the preview's #0e9bb5
+    /// — the two teals differ slightly; unifying them is a G1
+    /// follow-up, not this batch.
+    private var appleTeal: Color {
+        Color(red: 0x0a / 255, green: 0xbc / 255, blue: 0xcc / 255)
+    }
+
     /// Item 2 (UI redesign): one Apple-style card — source + input +
     /// dictation mic on top, swap button centered on the divider,
-    /// target + translation + read-aloud mic below, and the action row
-    /// (fullscreen / star / copy / 下一个) at the bottom.
+    /// target + translation + read-aloud mic below. A1 (Apple round):
+    /// no bottom action row any more — the star moved into the target
+    /// row (only once there is a translation); fullscreen / copy /
+    /// 下一个 are gone with it, translation starts from the top-right ✓.
     private var translationCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             // Upper half: source language on its own row, then the
@@ -210,26 +192,38 @@ struct TranslateView: View {
                     Button("中文（普通话，简体）") { setSourceLanguage(.chinese) }
                     Button("英语（美国）") { setSourceLanguage(.english) }
                 } label: {
-                    HStack {
+                    // A3 (Apple round): 17pt semibold name, black
+                    // like Apple's; the chevron is Apple's small
+                    // up-down pair, grey. The foreground is written
+                    // on the Text/Image themselves — 1.1 wrote it on
+                    // the HStack and the Menu ate it (both names
+                    // rendered blue).
+                    HStack(spacing: 4) {
                         Text(languageDisplayName(currentPair.source))
-                            .font(.body)
-                        Image(systemName: "chevron.down")
-                            .font(.caption)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(.secondary)
                     }
-                    .foregroundStyle(.primary)
                 }
                 Spacer()
             }
             HStack(alignment: .top, spacing: 12) {
                 ZStack(alignment: .topLeading) {
                     if inputText.isEmpty {
+                        // A4 (Apple round): placeholder is Apple's
+                        // large size — measured ~28pt off the Apple
+                        // home screenshot (glyph ~23pt tall), light
+                        // grey like Apple's #DCDCE0 (quaternary).
                         Text("输入文字")
-                            .foregroundStyle(.tertiary)
+                            .font(.system(size: 28, weight: .semibold))
+                            .foregroundStyle(Color(.quaternaryLabel))
                             .padding(.top, 8)
                             .padding(.leading, 5)
                     }
                     TextEditor(text: $inputText)
+                        .font(.system(size: 28, weight: .semibold))
                         .frame(minHeight: 120, maxHeight: 320)
                         .focused($inputFocused)
                         .scrollContentBackground(.hidden)
@@ -248,8 +242,12 @@ struct TranslateView: View {
                 Button {
                     toggleDictation()
                 } label: {
+                    // A5 (Apple round): the mic is bigger than 1.1's
+                    // title2 — 28pt, same as the input text (Apple's
+                    // own mic is ~22pt; the boss asked for bigger).
+                    // Black outline "mic", like Apple's.
                     Image(systemName: isDictating ? "stop.circle.fill" : "mic")
-                        .font(.title2)
+                        .font(.system(size: 28))
                         .foregroundStyle(isDictating ? Color.red : Color.primary)
                 }
                 .buttonStyle(.plain)
@@ -268,38 +266,62 @@ struct TranslateView: View {
                 Button {
                     swapDirection()
                 } label: {
+                    // A6 (Apple round): white circle (~36pt, measured
+                    // off Apple's screenshot) with the teal connected
+                    // ⇅ arrows (14pt glyphs). 1.1 was a grey
+                    // tertiarySystemFill circle with blue arrows.
                     Image(systemName: "arrow.up.arrow.down")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(appleTeal)
                         .padding(10)
-                        .background(Color(.tertiarySystemFill), in: Circle())
+                        .background(.white, in: Circle())
+                        .shadow(color: .black.opacity(0.08), radius: 4, x: 0, y: 1)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("互换语种")
             }
 
-            // Lower half: target language, read-aloud mic, translation.
+            // Lower half: target language, star (only once there is
+            // a translation to save), read-aloud mic, translation.
             HStack {
                 Menu {
                     Button("中文（普通话，简体）") { setTargetLanguage(.chinese) }
                     Button("英语（美国）") { setTargetLanguage(.english) }
                 } label: {
-                    HStack {
+                    // A3 (Apple round): 17pt semibold name, Apple
+                    // teal like Apple's; chevron the same small
+                    // up-down pair, teal too.
+                    HStack(spacing: 4) {
                         Text(languageDisplayName(currentPair.target))
-                            .font(.body)
-                        Image(systemName: "chevron.down")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.headline)
+                            .foregroundStyle(appleTeal)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(appleTeal)
                     }
-                    .foregroundStyle(Color.accentColor)
                 }
                 Spacer()
+                // A1 (Apple round): the star lives here now, not in
+                // the deleted bottom row — and only shows once there
+                // is a translation (never in an empty card).
+                if hasTranslation {
+                    Button { favoriteAll() } label: {
+                        Image(systemName: allSegmentsSaved ? "star.fill" : "star")
+                            .font(.system(size: 22))
+                            .foregroundStyle(allSegmentsSaved ? Color.yellow : Color.primary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("收藏译文")
+                }
                 Button {
                     toggleSpeak()
                 } label: {
+                    // A5 (Apple round): 28pt teal mic, like the
+                    // source mic (Apple's own is ~22pt; bigger per
+                    // the boss's call).
                     Image(systemName: speakButtonIcon)
-                        .font(.title2)
-                        .foregroundStyle(Color.accentColor)
+                        .font(.system(size: 28))
+                        .foregroundStyle(appleTeal)
                 }
                 .buttonStyle(.plain)
                 .disabled(!hasTranslation)
@@ -316,9 +338,15 @@ struct TranslateView: View {
                 if isTranslating {
                     ProgressView()
                 } else {
+                    // A4 (Apple round): the target placeholder is
+                    // Apple's large size too (28pt), light teal like
+                    // Apple's #C0F0F4 (teal at ~25% over white), and
+                    // the half keeps the source half's height.
                     Text(translationPlaceholder)
-                        .font(.body)
-                        .foregroundStyle(.tertiary)
+                        .font(.system(size: 28, weight: .semibold))
+                        .foregroundStyle(appleTeal.opacity(0.25))
+                        .frame(minHeight: 120, alignment: .topLeading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
                 ForEach(segments) { row in
@@ -332,8 +360,10 @@ struct TranslateView: View {
                                     .foregroundStyle(.tertiary)
                             }
                         } else {
+                            // A4 (Apple round): the translation itself
+                            // is Apple's large size too, like the input.
                             Text(row.translation)
-                                .font(.body)
+                                .font(.system(size: 28, weight: .semibold))
                         }
                         if let error = row.error {
                             Text(error)
@@ -362,62 +392,15 @@ struct TranslateView: View {
                 }
             }
 
-            Divider()
-
-            // Bottom action row: fullscreen / star / copy / 下一个.
-            HStack(spacing: 24) {
-                Button { showingFullscreen = true } label: {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                }
-                .accessibilityLabel("全屏")
-                .disabled(!hasTranslation)
-                Button { favoriteAll() } label: {
-                    Image(systemName: allSegmentsSaved ? "star.fill" : "star")
-                        .foregroundStyle(allSegmentsSaved ? Color.yellow : Color.primary)
-                }
-                .accessibilityLabel("收藏译文")
-                .disabled(!hasTranslation)
-                Button {
-                    UIPasteboard.general.string = segments.map(\.translation).joined(separator: "\n")
-                    didCopy = true
-                    // Item 6: Apple shows the checkmark briefly, then it
-                    // reverts to the copy icon.
-                    copyResetTask?.cancel()
-                    copyResetTask = Task {
-                        try? await Task.sleep(for: .seconds(2))
-                        guard !Task.isCancelled else { return }
-                        didCopy = false
-                    }
-                } label: {
-                    Image(systemName: didCopy ? "checkmark" : "doc.on.doc")
-                }
-                .accessibilityLabel(didCopy ? "已复制" : "复制译文")
-                .disabled(segments.isEmpty || isTranslating)
-                Spacer()
-                Button {
-                    if needsTranslation {
-                        translationTask = Task { await runTranslation() }
-                    } else {
-                        nextTranslation()
-                    }
-                } label: {
-                    Text("下一个")
-                        .font(.headline)
-                        .foregroundStyle(Color.accentColor)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(.white, in: Capsule())
-                        .shadow(color: .black.opacity(0.08), radius: 4, x: 0, y: 1)
-                }
-                .buttonStyle(.plain)
-                .disabled(isTranslating || (inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && segments.isEmpty))
-                .accessibilityLabel("下一个")
-            }
-            .font(.title3)
-            .buttonStyle(.plain)
         }
         .padding()
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 16))
+        // A8 (Apple round): the card is solid white like Apple's
+        // (radius ~26pt, measured off the screenshot), not Liquid
+        // Glass — glass over the new grey page would read grey, and
+        // Apple's card is opaque white. secondarySystemGroupedBackground
+        // is white in light mode, #1c1c1e in dark mode.
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 26))
+        .shadow(color: .black.opacity(0.06), radius: 12, x: 0, y: 4)
     }
 
     /// Item 2: whether the current input still needs translating — the
@@ -558,24 +541,6 @@ struct TranslateView: View {
         savedVocabIDs.formUnion(segments.map(\.id))
     }
 
-    /// "下一个": clear everything and focus the input for the next passage.
-    private func nextTranslation() {
-        autoTranslateTask?.cancel()
-        autoTranslateTask = nil
-        // Item 6: a new passage stops the read-aloud of the old one.
-        if isSpeaking { stopPlayback() }
-        copyResetTask?.cancel()
-        copyResetTask = nil
-        inputText = ""
-        segments = []
-        errorMessage = nil
-        didCopy = false
-        fallbackUsed = false
-        savedVocabIDs = []
-        lastTranslatedInput = ""
-        inputFocused = true
-    }
-
     /// Item 5: dismiss the "..." card, then present another sheet.
     /// Two sheets must not be true at once (SwiftUI only presents one),
     /// so the new sheet waits for the card's dismiss animation.
@@ -702,11 +667,9 @@ struct TranslateView: View {
     /// Item 6: Apple-style read-aloud — pause button + progress bar.
     @State private var isPaused = false
     @State private var playbackProgress: Double = 0
-    /// Item 6: the copy checkmark is transient, like Apple's.
-    @State private var copyResetTask: Task<Void, Never>?
 
     /// Item 6: Apple style — the speaker button pauses / resumes, it
-    /// does not stop. Playback ends on its own, or via 下一个 / leaving.
+    /// does not stop. Playback ends on its own, or via leaving the page.
     @MainActor
     private func toggleSpeak() {
         if isSpeaking {
@@ -722,7 +685,7 @@ struct TranslateView: View {
         }
     }
 
-    /// Item 6: stop read-aloud entirely (下一个 / leaving the page).
+    /// Item 6: stop read-aloud entirely (leaving the page).
     @MainActor
     private func stopPlayback() {
         speakTask?.cancel()
@@ -737,7 +700,7 @@ struct TranslateView: View {
 
     /// Item 2 + 6: the read-aloud button is the mic in the lower half
     /// (like the preview); while playing it turns into pause, then play
-    /// to resume. Playback ends on its own, or via 下一个 / leaving.
+    /// to resume. Playback ends on its own, or via leaving the page.
     private var speakButtonIcon: String {
         if !isSpeaking { return "mic" }
         return isPaused ? "play.circle.fill" : "pause.circle.fill"
@@ -833,7 +796,6 @@ struct TranslateView: View {
     private func runTranslation() async {
         isTranslating = true
         errorMessage = nil
-        didCopy = false
         fallbackUsed = false
         savedVocabIDs = []
         // S24: a long translation must not let the screen lock.

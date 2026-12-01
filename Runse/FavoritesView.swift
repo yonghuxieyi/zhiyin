@@ -37,7 +37,10 @@ struct FavoritesView: View {
             // each section shows its own empty text (preview).
             Section("个人收藏") {
                 if filteredVocab.isEmpty {
-                    Text(searchText.isEmpty ? "还没有收藏。在首页翻译后点星标，译文就存到这里。" : "没有匹配的收藏")
+                    // A1 (Apple round): the star now lives in the
+                    // card's target row (only once there is a
+                    // translation), so the empty text points there.
+                    Text(searchText.isEmpty ? "还没有收藏。翻译后点译文旁边的星标，译文就存到这里。" : "没有匹配的收藏")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(filteredVocab) { item in
