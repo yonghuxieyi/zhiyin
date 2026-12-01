@@ -706,6 +706,15 @@ struct CameraPreviewView: UIViewRepresentable {
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView()
         view.videoPreviewLayer.session = session
+        // E1 (Apple round): the preview must truly fill the screen.
+        // AVCaptureVideoPreviewLayer defaults to .resizeAspect, which
+        // letterboxes the 16:9 camera frame inside a 19.5:9 screen
+        // (~84pt black bars top and bottom on iPhone 15 Pro Max) —
+        // that was the 1.1 "相机非全屏". .resizeAspectFill crops the
+        // sides instead and the picture runs edge to edge, like a
+        // camera app; OCR still reads the full frame, so translation
+        // coverage is unaffected.
+        view.videoPreviewLayer.videoGravity = .resizeAspectFill
         return view
     }
 
