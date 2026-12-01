@@ -241,6 +241,12 @@ struct SettingsView: View {
     @State private var autoTranslate = SettingsStore().autoTranslate
     @State private var detectLanguage = SettingsStore().detectLanguage
     @State private var showingModelPicker = false
+    /// G (Apple round): the three big groups are collapsible and
+    /// start collapsed. Plain @State — the expanded state is not
+    /// remembered across page visits.
+    @State private var modelExpanded = false
+    @State private var qwenExpanded = false
+    @State private var voiceExpanded = false
     @State private var voiceConfigured = false
     /// V1 (audit): the voice config form moved in from the deleted
     /// voice page — same fields, same keychain store.
@@ -289,6 +295,18 @@ struct SettingsView: View {
     private var currentModelName: String {
         ModelCatalog.option(id: settings.selectedModelOptionID, voiceConfigured: voiceConfigured, qwenConfigured: qwenConfigured, deepSeekConfigured: deepSeekConfigured)?.name
             ?? "DeepSeek 日常"
+    }
+
+    /// G (Apple round): what the collapsed 模型 header shows —
+    /// the current model name plus whether its API Key is
+    /// configured. When Qwen-MT is selected there is no API Key
+    /// row in this group (it uses the DashScope key below), so
+    /// only the model name shows.
+    private var modelHeaderStatus: String {
+        if apiKeyProfileID != nil {
+            return "\(currentModelName) · \(providerKeyConfigured ? "已配置" : "未配置")"
+        }
+        return currentModelName
     }
 
     /// SwiftData profile id backing the currently selected model option.
@@ -533,7 +551,11 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("模型") {
+            Section {
+                // G (Apple round): collapsible, starts collapsed;
+                // the header still shows the current model and
+                // whether its API Key is configured.
+                DisclosureGroup(isExpanded: $modelExpanded) {
                 HStack {
                     Text("当前模型")
                     Spacer()
@@ -605,9 +627,23 @@ struct SettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+                } label: {
+                    HStack {
+                        Text("模型")
+                        Spacer()
+                        if !modelExpanded {
+                            Text(modelHeaderStatus)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
 
-            Section("Qwen-MT 备用") {
+            Section {
+                // G (Apple round): collapsible, starts collapsed;
+                // the header still shows whether the DashScope Key
+                // is configured.
+                DisclosureGroup(isExpanded: $qwenExpanded) {
                 HStack {
                     Text("DashScope Key")
                     Spacer()
@@ -669,9 +705,23 @@ struct SettingsView: View {
                 Text("Qwen-MT 是备用翻译：DeepSeek 挂了它顶上，平时不用。Key 只存手机钥匙串，不进代码。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                } label: {
+                    HStack {
+                        Text("Qwen-MT 备用")
+                        Spacer()
+                        if !qwenExpanded {
+                            Text("DashScope Key \(qwenConfigured ? "已配置" : "未配置")")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
 
-            Section("语音") {
+            Section {
+                // G (Apple round): collapsible, starts collapsed;
+                // the header still shows whether 豆包语音 is
+                // configured.
+                DisclosureGroup(isExpanded: $voiceExpanded) {
                 HStack {
                     Text("豆包语音")
                     Spacer()
@@ -740,6 +790,16 @@ struct SettingsView: View {
                 // translation passes its target explicitly, and
                 // PromptContext defaults to the constant), so
                 // typing in it silently did nothing.
+                } label: {
+                    HStack {
+                        Text("语音")
+                        Spacer()
+                        if !voiceExpanded {
+                            Text("豆包语音 \(voiceConfigured ? "已配置" : "未配置")")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
 
             Section("我的声音") {
