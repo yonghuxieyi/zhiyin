@@ -21,7 +21,6 @@ final class AddDeepSeekProviderTests: XCTestCase {
     @MainActor
     func testSelectDeepSeekDailyInModelPicker() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["ZHIYIN_SKIP_GUIDE"]
         app.launch()
 
         // "..." card → 设置.

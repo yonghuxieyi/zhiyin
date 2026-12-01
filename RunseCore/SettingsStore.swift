@@ -23,11 +23,9 @@ public final class SettingsStore {
         set { defaults.set(newValue, forKey: "selectedModelOptionID") }
     }
 
-    public var hasSeenGetStartedGuide: Bool {
-        get { defaults.bool(forKey: "hasSeenGetStartedGuide") }
-        set { defaults.set(newValue, forKey: "hasSeenGetStartedGuide") }
-    }
-
+    /// N1 (audit): the get-started guide is gone (the preview has
+    /// none) — hasSeenGetStartedGuide had no other reader, so the
+    /// flag goes with the guide.
     /// Default translation tone (清单 4). The text screen can override
     /// it per translation; voice/photo use this stored value.
     public var translationTone: TranslationTone {

@@ -3,7 +3,6 @@ import XCTest
 final class RunseUITests: XCTestCase {
     func testPrimaryTabsExist() {
         let app = XCUIApplication()
-        app.launchArguments = ["ZHIYIN_SKIP_GUIDE"]
         app.launch()
 
         XCTAssertTrue(app.tabBars.buttons["翻译"].waitForExistence(timeout: 5))

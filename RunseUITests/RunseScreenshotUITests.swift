@@ -11,31 +11,14 @@ final class RunseScreenshotUITests: XCTestCase {
         try FileManager.default.createDirectory(at: screenshotDirectory, withIntermediateDirectories: true)
     }
 
+    // N1 (audit): the 6-step get-started guide is gone (the preview
+    // has none), so this only captures the translate page and the
+    // settings page now — the guide steps 01–06 no longer exist.
     func testCaptureAppStoreScreenshots() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["ZHIYIN_SCREENSHOTS"]
         app.launch()
 
-        XCTAssertTrue(app.buttons["guide.next"].waitForExistence(timeout: 8))
-        capture(app, name: "01-get-started-select-text")
-
-        tap(app.buttons["guide.next"])
-        capture(app, name: "02-open-action-menu")
-
-        tap(app.buttons["guide.next"])
-        capture(app, name: "03-pin-runse")
-
-        tap(app.buttons["guide.next"])
-        capture(app, name: "04-choose-runse")
-
-        tap(app.buttons["guide.next"])
-        capture(app, name: "05-refine-or-translate")
-
-        tap(app.buttons["guide.next"])
-        capture(app, name: "06-settings-guide")
-
-        tap(app.buttons["guide.next"])
-        XCTAssertTrue(waitForAny(app, labels: ["翻译"], timeout: 5))
+        XCTAssertTrue(waitForAny(app, labels: ["翻译"], timeout: 8))
         capture(app, name: "07-translate")
 
         tap(firstExisting(app, labels: ["设置"]))
