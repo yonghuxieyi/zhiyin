@@ -16,31 +16,40 @@ struct ContentView: View {
     private let settings = SettingsStore()
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            // Item 1 (UI redesign): the system tab bar is gone — a
-            // floating pill switches between 翻译 / 相机 / 对话.
-            // TabView stays underneath so each page keeps its state
-            // and its onDisappear cleanup when you leave it.
-            TabView(selection: $selection) {
-                TranslateView()
-                    .tag(Tab.translate)
-                LiveCameraView()
-                    .tag(Tab.camera)
-                FaceToFaceView()
-                    .tag(Tab.conversation)
-            }
-            .toolbar(.hidden, for: .tabBar)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                // Item 13: the document page hides the pill, so the
-                // inset collapses with it and the document gets the
-                // full height.
-                Color.clear.frame(height: pillNavState.isHidden ? 0 : 76)
-            }
-
+        // D1: the pill lives IN the TabView's bottom safe-area inset
+        // instead of floating over the pages in a ZStack — the inset
+        // height is then the pill's own real height, so every page
+        // lays out above the pill by construction and nothing can
+        // slide under it. The old shape (ZStack overlay + a fixed
+        // 76pt clear inset) was the root cause of the 1.1 overlap:
+        // the rendered pill is ~104pt tall (glass + shadow), so it
+        // ate ~28pt into the pages' bottom rows — the conversation
+        // mic's lower third and the "重播" button, and the camera
+        // shutter row. Item 13 (document page) still works: hiding
+        // the pill collapses the inset to zero and the document
+        // gets the full height.
+        TabView(selection: $selection) {
+            TranslateView()
+                .tag(Tab.translate)
+            LiveCameraView()
+                .tag(Tab.camera)
+            FaceToFaceView()
+                .tag(Tab.conversation)
+        }
+        .toolbar(.hidden, for: .tabBar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // Item 13: the document page hides the pill, so the
+            // inset collapses with it and the document gets the
+            // full height.
             if !pillNavState.isHidden {
-                pillNav
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 8)
+                HStack {
+                    Spacer()
+                    pillNav
+                    Spacer()
+                }
+                // Apple leaves ~22pt between the pill and the screen
+                // bottom (clear of the home indicator); 20pt here.
+                .padding(.bottom, 20)
             }
         }
         .environmentObject(pillNavState)
@@ -48,18 +57,18 @@ struct ContentView: View {
 
     /// Floating pill nav: 翻译 / 相机 / 对话.
     ///
-    /// Item 16 (UI redesign): the conversation tab is the real-time
-    /// translation entry (face-to-face, 20:53 — no separate entry),
-    /// so it uses the two-people icon the boss sent (light-blue
-    /// circle, two people + mic, 21:07), drawn here as the
-    /// two-people glyph to match the approved web preview — the
-    /// image file itself is not in the workspace. The icon is one
-    /// size bigger than the other two tabs ("做大一圈", 21:51 /
-    /// preview: 33px vs 24px) and its slot is a touch wider.
-    /// There is no separate interpretation icon: 同传 merged into
-    /// the conversation page as continuous mode, and the boss's
-    /// correction superseded "make the interpretation icon bigger"
-    /// with "make the conversation icon bigger" instead.
+    /// D2 (Apple, 1.1 fix): the pill is narrow and centred — 264pt
+    /// wide like Apple's (measured off the Apple home screenshot:
+    /// pill 264pt wide, selected capsule ~93pt) — with three equal
+    /// 84pt slots, so the selected capsule fits exactly over its
+    /// own segment. The old shape (full-width HStack, each slot
+    /// `.frame(maxWidth: .infinity)`, conversation
+    /// `.layoutPriority(1)`) funnelled all spare width into the
+    /// conversation slot: on 1.1 it ballooned to ~293pt, the camera
+    /// slot was squeezed to the edge and clipped, and the translate
+    /// slot collapsed to zero — "翻译" never showed. Fixed slot
+    /// widths make that impossible; there is no layoutPriority
+    /// left to fight over.
     private var pillNav: some View {
         HStack(spacing: 0) {
             ForEach(Tab.allCases, id: \.self) { tab in
@@ -71,8 +80,8 @@ struct ContentView: View {
                         Text(tab.title)
                             .font(.caption2.weight(.semibold))
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+                    .frame(width: 84)
+                    .padding(.vertical, 4)
                     .foregroundStyle(pillForeground(for: tab))
                     .background(
                         Capsule().fill(pillBackground(for: tab))
@@ -80,7 +89,6 @@ struct ContentView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(tab.title)
-                .layoutPriority(tab == .conversation ? 1 : 0)
             }
         }
         .padding(6)
@@ -131,18 +139,68 @@ struct ContentView: View {
         return pillSelectedGrey
     }
 
-    /// G2: the translate tab icon is the preview's "文A" — two
-    /// stroke-drawn glyphs in the preview SVG, and no SF Symbol draws
-    /// it — so it is rendered as semibold "文A" text at the same size
-    /// as the other tab icons. It inherits the pill foreground colour
-    /// (teal when selected) exactly like the preview SVG inherits
-    /// currentColor. Tab.icon is gone with this change: the translate
-    /// icon string ("text.badge.checkmark") was the bug.
+    /// D2: the translate tab icon is Apple's two overlapping speech
+    /// bubbles — left bubble "A", right bubble "文" — drawn by hand
+    /// (no SF Symbol draws it; the G2 "文A" text was a stopgap and
+    /// read as plain text, not an icon). Sizes off the Apple home
+    /// screenshot: the icon block is ~32pt wide, bubbles ~16x14pt,
+    /// letters ~9pt bold. Each bubble has a small triangular tail
+    /// (zoomed Apple screenshot: front bubble tail points down-left,
+    /// back bubble tail points down-right — both tails hang off the
+    /// bubbles' bottom edges). The bubbles take the pill foreground
+    /// colour; the letters are knocked out with destinationOut so
+    /// they stay legible in every pill state (teal on the grey
+    /// selected capsule, grey on the white pill, white on the
+    /// camera-mode glass). Tail triangles are filled with the same
+    /// foreground colour and overlap their bubble, so the silhouette
+    /// is one shape; they may poke 2pt past the 32x24 frame (SwiftUI
+    /// does not clip), which is harmless — the slot is 84pt wide.
+    private struct TranslateBubblesIcon: View {
+        var body: some View {
+            ZStack {
+                // Back bubble (top-right, "文").
+                RoundedRectangle(cornerRadius: 4)
+                    .frame(width: 16, height: 14)
+                    .offset(x: 6.5, y: -4)
+                // Back bubble tail (down-right, off the bottom edge).
+                Path { p in
+                    p.move(to: CGPoint(x: 22, y: 13))
+                    p.addLine(to: CGPoint(x: 28, y: 13))
+                    p.addLine(to: CGPoint(x: 30, y: 19))
+                    p.closeSubpath()
+                }
+                .frame(width: 32, height: 24)
+                // Front bubble (bottom-left, "A").
+                RoundedRectangle(cornerRadius: 4)
+                    .frame(width: 16, height: 14)
+                    .offset(x: -6.5, y: 4)
+                // Front bubble tail (down-left, off the bottom edge).
+                Path { p in
+                    p.move(to: CGPoint(x: 4, y: 20))
+                    p.addLine(to: CGPoint(x: 10, y: 20))
+                    p.addLine(to: CGPoint(x: 1, y: 26))
+                    p.closeSubpath()
+                }
+                .frame(width: 32, height: 24)
+                Text("文")
+                    .font(.system(size: 9, weight: .bold))
+                    .blendMode(.destinationOut)
+                    .offset(x: 6.5, y: -4)
+                Text("A")
+                    .font(.system(size: 9, weight: .bold))
+                    .blendMode(.destinationOut)
+                    .offset(x: -6.5, y: 4)
+            }
+            .frame(width: 32, height: 24)
+            .compositingGroup()
+        }
+    }
+
     @ViewBuilder
     private func tabIcon(for tab: Tab) -> some View {
         Group {
             switch tab {
-            case .translate: Text("文A")
+            case .translate: TranslateBubblesIcon()
             case .camera: Image(systemName: "camera")
             case .conversation: Image(systemName: "person.2.fill")
             }
@@ -161,15 +219,12 @@ struct ContentView: View {
             }
         }
 
-        /// Item 16: the conversation icon is one size bigger
-        /// ("做大一圈") — 28pt vs 20pt, same ratio as the approved
-        /// web preview (33px vs 24px).
-        var iconSize: CGFloat {
-            switch self {
-            case .conversation: 28
-            case .translate, .camera: 20
-            }
-        }
+        /// D2返修 (Apple, 1.1 fix): all three icons are the same
+        /// size (20pt). Item 16's "做大一圈" (conversation 28pt) was
+        /// a preview-era rule; Apple's pill uses uniform icons, and
+        /// the 28pt icon is what made our capsule ~62pt vs Apple's
+        /// ~47pt. Superseded by the Apple round.
+        var iconSize: CGFloat { 20 }
     }
 }
 
