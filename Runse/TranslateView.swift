@@ -88,8 +88,9 @@ struct TranslateView: View {
                     Button {
                         showingFavorites = true
                     } label: {
-                        Label("收藏与历史", systemImage: "list.bullet")
+                        favoritesIcon
                     }
+                    .accessibilityLabel("收藏与历史")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     // Item 5: the "..." menu is now an Apple-style card
@@ -208,7 +209,10 @@ struct TranslateView: View {
     /// (fullscreen / star / copy / 下一个) at the bottom.
     private var translationCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            // Upper half: source language, dictation mic, input.
+            // Upper half: source language on its own row, then the
+            // input area with the dictation mic on its right (H12:
+            // preview #srcMic is the textarea's right-hand sibling,
+            // not part of the language row above it).
             HStack {
                 Menu {
                     Button("中文（普通话，简体）") { setSourceLanguage(.chinese) }
@@ -224,6 +228,31 @@ struct TranslateView: View {
                     .foregroundStyle(.primary)
                 }
                 Spacer()
+            }
+            HStack(alignment: .top, spacing: 12) {
+                ZStack(alignment: .topLeading) {
+                    if inputText.isEmpty {
+                        Text("输入文字")
+                            .foregroundStyle(.tertiary)
+                            .padding(.top, 8)
+                            .padding(.leading, 5)
+                    }
+                    TextEditor(text: $inputText)
+                        .frame(minHeight: 120, maxHeight: 320)
+                        .focused($inputFocused)
+                        .scrollContentBackground(.hidden)
+                        .toolbar {
+                            ToolbarItemGroup(placement: .keyboard) {
+                                Button("Select All") {
+                                    UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil)
+                                }
+                                .disabled(!inputFocused || inputText.isEmpty)
+                                Spacer()
+                                Button("Done") { inputFocused = false }
+                            }
+                        }
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
                 Button {
                     toggleDictation()
                 } label: {
@@ -233,28 +262,7 @@ struct TranslateView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isDictating ? "停止听写" : "语音输入")
-            }
-            ZStack(alignment: .topLeading) {
-                if inputText.isEmpty {
-                    Text("输入文字")
-                        .foregroundStyle(.tertiary)
-                        .padding(.top, 8)
-                        .padding(.leading, 5)
-                }
-                TextEditor(text: $inputText)
-                    .frame(minHeight: 120, maxHeight: 320)
-                    .focused($inputFocused)
-                    .scrollContentBackground(.hidden)
-                    .toolbar {
-                        ToolbarItemGroup(placement: .keyboard) {
-                            Button("Select All") {
-                                UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil)
-                            }
-                            .disabled(!inputFocused || inputText.isEmpty)
-                            Spacer()
-                            Button("Done") { inputFocused = false }
-                        }
-                    }
+                .padding(.top, 4)
             }
             if isDictating {
                 Text("正在听写…")
@@ -442,6 +450,25 @@ struct TranslateView: View {
     private var translationProgressText: String {
         let done = segments.filter { $0.isDone }.count
         return "正在翻译第 \(min(done + 1, max(segments.count, 1))) / \(max(segments.count, 1)) 段"
+    }
+
+    /// H9 (audit): the top-left icon is the preview's star-marked list
+    /// (#homeHistoryBtn) — 3 solid little stars on the left, each with
+    /// a line on the right. SF Symbols has no such glyph, so it is drawn
+    /// from a tiny star.fill + a short rule per row.
+    private var favoritesIcon: some View {
+        VStack(alignment: .leading, spacing: 2.5) {
+            ForEach(0..<3, id: \.self) { _ in
+                HStack(spacing: 2.5) {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 5.5))
+                    Rectangle()
+                        .fill(Color.primary)
+                        .frame(width: 11, height: 1.5)
+                }
+            }
+        }
+        .foregroundStyle(.primary)
     }
 
     /// Item 3 (UI redesign): document entry as a white capsule in the
