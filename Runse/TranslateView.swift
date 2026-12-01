@@ -51,6 +51,16 @@ struct TranslateView: View {
                 VStack(spacing: 16) {
                     translationCard
 
+                    // H5 (audit): bottom hint under the card, preview
+                    // #resultNote verbatim. The preview swaps this text
+                    // when a sentence is outside its demo dictionary;
+                    // the real app calls the cloud model, so the
+                    // initial text stays.
+                    Text("输入文字后右上角会出现 ✓，点它或卡片右下的“下一个”开始翻译；点星标收藏的译文会存进左上角列表打开的收藏页（上面个人收藏、下面最近项目）。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
                     if fallbackUsed {
                         Text("部分段落由 Qwen-MT 备用完成（DeepSeek 出错）。")
                             .font(.footnote)
