@@ -13,6 +13,7 @@ struct ContentView: View {
     @State private var selection: Tab = .translate
     @State private var showingGetStarted = false
     @StateObject private var pillNavState = PillNavState()
+    @Environment(\.colorScheme) private var colorScheme
     private let settings = SettingsStore()
 
     var body: some View {
@@ -81,16 +82,15 @@ struct ContentView: View {
                     selection = tab
                 } label: {
                     VStack(spacing: 3) {
-                        Image(systemName: tab.icon)
-                            .font(.system(size: tab.iconSize, weight: .semibold))
+                        tabIcon(for: tab)
                         Text(tab.title)
                             .font(.caption2.weight(.semibold))
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
-                    .foregroundStyle(selection == tab ? .white : .primary)
+                    .foregroundStyle(pillForeground(for: tab))
                     .background(
-                        Capsule().fill(selection == tab ? Color.green : Color.clear)
+                        Capsule().fill(pillBackground(for: tab))
                     )
                 }
                 .buttonStyle(.plain)
@@ -106,6 +106,65 @@ struct ContentView: View {
         .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
     }
 
+    /// G1: preview pill selected state — teal #0e9bb5 text/icon on a
+    /// solid grey capsule (#e9e9ee light / #2c2c30 dark); unselected is
+    /// grey #a7a7b1 (#63636c dark) with no background. Preview CSS:
+    /// `.pillnav button.on { background: var(--seg-bg); color:
+    /// var(--teal); font-weight: 600; }`. The later Liquid Glass
+    /// `--glass-strong` override in the preview is deliberately NOT
+    /// used: LiquidGlass.swift says never put glass on the selected
+    /// pill item, and the brief for this batch says 青字灰底.
+    /// Camera exception (preview `.screen.cam-mode`): over the dark
+    /// camera feed the pill is white — selected white on
+    /// rgba(255,255,255,0.22), unselected rgba(255,255,255,0.78).
+    private var pillTeal: Color {
+        Color(red: 0x0e / 255, green: 0x9b / 255, blue: 0xb5 / 255)
+    }
+
+    private var pillSelectedGrey: Color {
+        colorScheme == .dark
+            ? Color(red: 0x2c / 255, green: 0x2c / 255, blue: 0x30 / 255)
+            : Color(red: 0xe9 / 255, green: 0xe9 / 255, blue: 0xee / 255)
+    }
+
+    private var pillUnselectedGrey: Color {
+        colorScheme == .dark
+            ? Color(red: 0x63 / 255, green: 0x63 / 255, blue: 0x6c / 255)
+            : Color(red: 0xa7 / 255, green: 0xa7 / 255, blue: 0xb1 / 255)
+    }
+
+    private func pillForeground(for tab: Tab) -> Color {
+        if selection == .camera {
+            return Color.white.opacity(selection == tab ? 1 : 0.78)
+        }
+        return selection == tab ? pillTeal : pillUnselectedGrey
+    }
+
+    private func pillBackground(for tab: Tab) -> Color {
+        guard selection == tab else { return Color.clear }
+        if selection == .camera { return Color.white.opacity(0.22) }
+        return pillSelectedGrey
+    }
+
+    /// G2: the translate tab icon is the preview's "文A" — two
+    /// stroke-drawn glyphs in the preview SVG, and no SF Symbol draws
+    /// it — so it is rendered as semibold "文A" text at the same size
+    /// as the other tab icons. It inherits the pill foreground colour
+    /// (teal when selected) exactly like the preview SVG inherits
+    /// currentColor. Tab.icon is gone with this change: the translate
+    /// icon string ("text.badge.checkmark") was the bug.
+    @ViewBuilder
+    private func tabIcon(for tab: Tab) -> some View {
+        Group {
+            switch tab {
+            case .translate: Text("文A")
+            case .camera: Image(systemName: "camera")
+            case .conversation: Image(systemName: "person.2.fill")
+            }
+        }
+        .font(.system(size: tab.iconSize, weight: .semibold))
+    }
+
     enum Tab: CaseIterable, Hashable {
         case translate, camera, conversation
 
@@ -114,14 +173,6 @@ struct ContentView: View {
             case .translate: "翻译"
             case .camera: "相机"
             case .conversation: "对话"
-            }
-        }
-
-        var icon: String {
-            switch self {
-            case .translate: "text.badge.checkmark"
-            case .camera: "camera"
-            case .conversation: "person.2.fill"
             }
         }
 
