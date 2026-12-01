@@ -110,6 +110,20 @@ struct ContentView: View {
                 )
             }
         }
+        // 1.4-2: the pill must NOT ride up with the keyboard — the
+        // keyboard should cover it, like Apple's Translate (and
+        // like the 1.1 ZStack overlay). safeAreaInset places the
+        // pill in the bottom safe area, and the keyboard is part
+        // of that safe area, so without this the pill floats above
+        // the keyboard and covers the card (1.3 device shot,
+        // 20:39). Must come before .safeAreaInset: it is the safe
+        // area the inset is placed in. No-op when the keyboard is
+        // down. The pages are unaffected in practice:
+        // TranslateView is a top-anchored ScrollView with a
+        // content-driven card, so the card stays put and only the
+        // scroll view's bottom edge extends under the keyboard;
+        // the other pages have no keyboard.
+        .ignoresSafeArea(.keyboard)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Item 13: the document page hides the pill, so the
             // inset collapses with it and the document gets the
