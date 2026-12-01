@@ -234,9 +234,16 @@ struct FaceToFaceView: View {
     /// B1/B2 (Apple round): the single-mode top bar, built by hand —
     /// the iOS 26 toolbar wraps its buttons in glass capsules, but
     /// Apple uses a plain white "视图" capsule (left) and a plain
-    /// white "…" circle (right). The side slots stay 64pt wide so
+    /// white "…" circle (right). The side slots stay 76pt wide so
     /// the centred title never drifts (same trick as the old
-    /// toolbar). In continuous mode the left slot shows the
+    /// toolbar) and the "视图" capsule (~66pt: 17pt text + 16pt
+    /// padding each side) never squeezes into two lines — the old
+    /// 64pt slot was 2pt too narrow and wrapped it into "视/图".
+    /// Both buttons are .buttonStyle(.plain): the default style
+    /// tints the label with the system-blue accent, which painted
+    /// the "视图" text and the "…" dots blue on the 1.3 device
+    /// shots despite the inner .foregroundStyle(.primary).
+    /// In continuous mode the left slot shows the
     /// consumption number instead (Item 10) and the title is 同传
     /// with the rainbow flow (CC3/X2).
     private var singleTopBar: some View {
@@ -253,16 +260,18 @@ struct FaceToFaceView: View {
                     } label: {
                         Text("视图")
                             .font(.headline)
+                            .lineLimit(1)
                             .foregroundStyle(.primary)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 11)
                             .background(Color(.secondarySystemGroupedBackground), in: Capsule())
                             .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 2)
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel("视图")
                 }
             }
-            .frame(width: 64, alignment: .leading)
+            .frame(width: 76, alignment: .leading)
             Spacer()
             Group {
                 if isContinuousMode {
@@ -296,8 +305,9 @@ struct FaceToFaceView: View {
                     .background(Color(.secondarySystemGroupedBackground), in: Circle())
                     .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 2)
             }
+            .buttonStyle(.plain)
             .accessibilityLabel("语言")
-            .frame(width: 64, alignment: .trailing)
+            .frame(width: 76, alignment: .trailing)
         }
     }
 
