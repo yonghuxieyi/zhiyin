@@ -50,73 +50,44 @@ struct TranslateView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    translationCard
+            // 1.4-3: the top bar is built by hand (B1 pattern) —
+            // the iOS 26 toolbar merges adjacent trailing items
+            // into one glass capsule, but Apple has two separate
+            // white circles ("…" and ✓). The large "翻译" title is
+            // hand-written too, since the navigation bar is hidden.
+            VStack(spacing: 0) {
+                homeTopBar
+                    .padding(.horizontal, 20)
+                Text("翻译")
+                    .font(.largeTitle)
+                    .fontWeight(.bold)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 20)
+                ScrollView {
+                    VStack(spacing: 16) {
+                        translationCard
 
-                    if fallbackUsed {
-                        Text("部分段落由 Qwen-MT 备用完成（DeepSeek 出错）。")
-                            .font(.footnote)
-                            .foregroundStyle(.orange)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                        if fallbackUsed {
+                            Text("部分段落由 Qwen-MT 备用完成（DeepSeek 出错）。")
+                                .font(.footnote)
+                                .foregroundStyle(.orange)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
 
-                    if let errorMessage {
-                        Text(errorMessage)
-                            .foregroundStyle(.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if let errorMessage {
+                            Text(errorMessage)
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
+                    .padding()
                 }
-                .padding()
             }
             // A8 (Apple round): the page is light grey like Apple's
             // (~#f2f2f7); the card below stays white.
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("翻译")
-            .toolbar {
-                // Item 3 (UI redesign): the doc entry is a white capsule
-                // centered in the top bar, between the round list / "..."
-                // buttons and the same height as their diameter (44 pt).
-                ToolbarItem(placement: .principal) {
-                    docEntry
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showingFavorites = true
-                    } label: {
-                        favoritesIcon
-                    }
-                    .accessibilityLabel("收藏与历史")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    // Item 5: the "..." menu is now an Apple-style card
-                    // (MoreOptionsCard) — settings on top, then the
-                    // language toggles. M1: no model / clear rows,
-                    // like the preview (both live in Settings).
-                    Button {
-                        showingMoreCard = true
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
-                    .accessibilityLabel("更多选项")
-                }
-                // Item 2: the checkmark only shows once text has been
-                // entered. It dismisses the keyboard and, when the input
-                // still needs translating, starts the translation.
-                if !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            inputFocused = false
-                            if needsTranslation, !isTranslating {
-                                translationTask = Task { await runTranslation() }
-                            }
-                        } label: {
-                            Image(systemName: "checkmark")
-                        }
-                        .accessibilityLabel("完成并翻译")
-                    }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showingFavorites) {
                 NavigationStack { FavoritesView() }
             }
@@ -436,25 +407,91 @@ struct TranslateView: View {
     /// H9 (audit): the top-left icon is the preview's star-marked list
     /// (#homeHistoryBtn) — 3 solid little stars on the left, each with
     /// a line on the right. SF Symbols has no such glyph, so it is drawn
-    /// from a tiny star.fill + a short rule per row.
+    /// from a tiny star.fill + a short rule per row. 1.4-3: sized to
+    /// Apple's home reference (glyph ~21.7 x 16.3pt): 4pt stars, 2pt
+    /// gaps, 15pt rules.
     private var favoritesIcon: some View {
-        VStack(alignment: .leading, spacing: 2.5) {
+        VStack(alignment: .leading, spacing: 2) {
             ForEach(0..<3, id: \.self) { _ in
-                HStack(spacing: 2.5) {
+                HStack(spacing: 2) {
                     Image(systemName: "star.fill")
-                        .font(.system(size: 5.5))
+                        .font(.system(size: 4))
                     Rectangle()
                         .fill(Color.primary)
-                        .frame(width: 11, height: 1.5)
+                        .frame(width: 15, height: 1.5)
                 }
             }
         }
         .foregroundStyle(.primary)
     }
 
+    /// 1.4-3: the home top bar, built by hand (B1 pattern) —
+    /// left favorites circle, centered document capsule, and two
+    /// separate white circles on the right ("…" and ✓). Both side
+    /// slots are 99pt wide (two 44pt circles + 11pt gap on the
+    /// right), so the document capsule stays centred on screen.
+    /// The "…" is plain (no circle outline) and black like Apple's;
+    /// the ✓ is black too (Apple's top-bar icons are black). The ✓
+    /// only shows once text has been entered (Item 2) — when it is
+    /// hidden the "…" stays glued to the right edge, like Apple's.
+    private var homeTopBar: some View {
+        HStack(spacing: 0) {
+            Button {
+                showingFavorites = true
+            } label: {
+                favoritesIcon
+                    .frame(width: 44, height: 44)
+                    .background(Color(.secondarySystemGroupedBackground), in: Circle())
+                    .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 2)
+            }
+            .accessibilityLabel("收藏与历史")
+            .frame(width: 99, alignment: .leading)
+            Spacer()
+            docEntry
+            Spacer()
+            HStack(spacing: 11) {
+                // Item 2: the checkmark only shows once text has been
+                // entered. It dismisses the keyboard and, when the input
+                // still needs translating, starts the translation.
+                if !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button {
+                        inputFocused = false
+                        if needsTranslation, !isTranslating {
+                            translationTask = Task { await runTranslation() }
+                        }
+                    } label: {
+                        Image(systemName: "checkmark")
+                            .font(.title2)
+                            .foregroundStyle(.primary)
+                            .frame(width: 44, height: 44)
+                            .background(Color(.secondarySystemGroupedBackground), in: Circle())
+                            .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 2)
+                    }
+                    .accessibilityLabel("完成并翻译")
+                }
+                // Item 5: the "..." menu is now an Apple-style card
+                // (MoreOptionsCard) — settings on top, then the
+                // language toggles. M1: no model / clear rows,
+                // like the preview (both live in Settings).
+                Button {
+                    showingMoreCard = true
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                        .frame(width: 44, height: 44)
+                        .background(Color(.secondarySystemGroupedBackground), in: Circle())
+                        .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 2)
+                }
+                .accessibilityLabel("更多选项")
+            }
+            .frame(width: 99, alignment: .trailing)
+        }
+    }
+
     /// Item 3 (UI redesign): document entry as a white capsule in the
     /// top bar — teal doc icon + 文档, same height (44 pt) as the round
-    /// list / "..." toolbar buttons it sits between. Still opens PDFView.
+    /// list / "..." top-bar buttons it sits between. Still opens PDFView.
     private var docEntry: some View {
         NavigationLink {
             PDFView()
