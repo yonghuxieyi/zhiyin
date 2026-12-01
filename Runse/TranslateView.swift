@@ -201,7 +201,7 @@ struct TranslateView: View {
                     }
                     TextEditor(text: $inputText)
                         .font(.system(size: 28, weight: .semibold))
-                        .frame(minHeight: 120, maxHeight: 320)
+                        .frame(minHeight: 78, maxHeight: 320)
                         .focused($inputFocused)
                         .scrollContentBackground(.hidden)
                 }
@@ -309,10 +309,13 @@ struct TranslateView: View {
                     // Apple's large size too (28pt), light teal like
                     // Apple's #C0F0F4 (teal at ~25% over white), and
                     // the half keeps the source half's height.
+                    // 1.5-2: both halves were minHeight 120 — the empty
+                    // card measured 404pt against Apple's 320pt, so
+                    // each half drops 42pt to 78 (card lands on 320pt).
                     Text(translationPlaceholder)
                         .font(.system(size: 28, weight: .semibold))
                         .foregroundStyle(appleTeal.opacity(0.25))
-                        .frame(minHeight: 120, alignment: .topLeading)
+                        .frame(minHeight: 78, alignment: .topLeading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
