@@ -31,7 +31,6 @@ struct TranslateView: View {
     @State private var savedVocabIDs: Set<UUID> = []
     @State private var showingFavorites = false
     @State private var showingSettings = false
-    @State private var showingModelPicker = false
     @State private var showingFullscreen = false
     /// Item 5: language-card toggles (Apple Translate style) — persisted
     /// in SettingsStore, same pattern as `translationTone` there.
@@ -95,7 +94,8 @@ struct TranslateView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     // Item 5: the "..." menu is now an Apple-style card
                     // (MoreOptionsCard) — settings on top, then the
-                    // language toggles, then model / clear.
+                    // language toggles. M1: no model / clear rows,
+                    // like the preview (both live in Settings).
                     Button {
                         showingMoreCard = true
                     } label: {
@@ -126,20 +126,12 @@ struct TranslateView: View {
             .navigationDestination(isPresented: $showingSettings) {
                 SettingsView()
             }
-            .sheet(isPresented: $showingModelPicker) {
-                ModelPickerSheet()
-            }
             .sheet(isPresented: $showingMoreCard) {
                 MoreOptionsCard(
                     playTranslationEnabled: $playTranslationEnabled,
                     autoTranslateEnabled: $autoTranslateEnabled,
                     detectLanguageEnabled: $detectLanguageEnabled,
-                    onOpenSettings: { openAfterCardDismiss { showingSettings = true } },
-                    onOpenModelPicker: { openAfterCardDismiss { showingModelPicker = true } },
-                    onClear: {
-                        showingMoreCard = false
-                        nextTranslation()
-                    }
+                    onOpenSettings: { openAfterCardDismiss { showingSettings = true } }
                 )
             }
             .fullScreenCover(isPresented: $showingFullscreen) {
@@ -1019,49 +1011,31 @@ struct GlossaryRowView: View {
 }
 
 /// Item 5 (UI redesign): the "..." card, Apple style — settings on top,
-/// then the language toggles, then model / clear.
+/// then the language toggles. M1 (audit): the preview's card has only
+/// the settings row + the three language toggles — no model row, no
+/// clear row (both live in Settings instead). M3 (audit): no card
+/// title and no "完成" button, like the preview; the sheet dismisses
+/// by swiping down, or via the settings row.
 /// Opened from the top-right "..." on the translate page; the
 /// conversation page (item 11) opens the same language toggles
 /// without the settings row.
 private struct MoreOptionsCard: View {
-    @Environment(\.dismiss) private var dismiss
     @Binding var playTranslationEnabled: Bool
     @Binding var autoTranslateEnabled: Bool
     @Binding var detectLanguageEnabled: Bool
     var onOpenSettings: () -> Void
-    var onOpenModelPicker: () -> Void
-    var onClear: () -> Void
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    Button { onOpenSettings() } label: {
-                        Label("设置", systemImage: "gearshape")
-                    }
-                }
-                Section("语言") {
-                    Toggle("播放翻译", isOn: $playTranslationEnabled)
-                    Toggle("自动翻译", isOn: $autoTranslateEnabled)
-                    Toggle("检测语言", isOn: $detectLanguageEnabled)
-                }
-                Section {
-                    Button { onOpenModelPicker() } label: {
-                        Label("选择模型", systemImage: "cpu")
-                    }
-                }
-                Section {
-                    Button(role: .destructive) { onClear() } label: {
-                        Label("清空", systemImage: "trash")
-                    }
+        List {
+            Section {
+                Button { onOpenSettings() } label: {
+                    Label("设置", systemImage: "gearshape")
                 }
             }
-            .navigationTitle("更多选项")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
+            Section("语言") {
+                Toggle("播放翻译", isOn: $playTranslationEnabled)
+                Toggle("自动翻译", isOn: $autoTranslateEnabled)
+                Toggle("检测语言", isOn: $detectLanguageEnabled)
             }
         }
     }
