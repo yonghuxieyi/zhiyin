@@ -225,7 +225,7 @@ struct FaceToFaceView: View {
                                 } label: {
                                     Image(systemName: "ellipsis.circle")
                                 }
-                                .accessibilityLabel("语言选项")
+                                .accessibilityLabel("语言")
                             }
                     }
                 }
