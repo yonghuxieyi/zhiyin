@@ -515,22 +515,30 @@ struct FaceToFaceView: View {
     /// bubble below it (Chinese big, English small); a divider with
     /// a centred swap button; the bottom half is mine — a bubble
     /// (English big, Chinese small) and one forward round mic at
-    /// the bottom centre; the footnote sits at the very bottom.
+    /// the bottom centre.
+    /// C1–C3 (Apple round): both halves are Apple's layout — the
+    /// content packs toward the outer edges, the mics are solid
+    /// teal 64pt circles, the bubbles are plain white cards, the
+    /// footnote is gone, and the corner buttons are white circles
+    /// ("…" opens the language card, × goes back to single mode).
     private var dualModeView: some View {
         VStack(spacing: 0) {
             // Top half: the person across. Rotated 180° so they read
-            // it upright. Code order is bottom-up on screen: the
-            // bubble first (nearest the divider), then the pending
-            // row, a spacer, then the mic last — so the mic lands at
-            // the top centre, nearest the person across, like the
-            // preview.
+            // it upright. Apple's layout packs the content toward
+            // the outer edge — the mic at the top centre, the bubble
+            // just below it, empty space down to the divider. Code
+            // order is bottom-up on screen, so the spacer comes
+            // first, then the bubble, the pending row, and the mic
+            // last. The 59pt bottom padding puts the mic just below
+            // the status bar, like Apple's (measured 59pt).
             ZStack {
-                Color(.systemGray6)
-                VStack(spacing: 12) {
+                Color(.systemGroupedBackground)
+                VStack(spacing: 31) {
+                    Spacer()
                     // FF2: the top bubble, left on screen (trailing
                     // in code — the half is rotated).
                     HStack(spacing: 0) {
-                        Spacer().frame(width: 44)
+                        Spacer()
                         dualBubble(
                             languageName: topBubbleLanguageName,
                             main: dualBubbleTexts?.topMain,
@@ -539,39 +547,48 @@ struct FaceToFaceView: View {
                         )
                     }
                     pendingRow(side: .them)
-                    Spacer()
                     // FF1: the other person's mic, inverted (the
                     // half is rotated) at the top centre.
                     dualMicButton(side: .them)
                 }
-                .padding()
+                .padding(.horizontal, 4)
+                .padding(.top, 16)
+                .padding(.bottom, 59)
             }
             .rotationEffect(.degrees(180))
 
-            // FF2: the divider carries the swap button centred on
-            // it, like the translate card (item 2).
+            // FF2/C1: the divider carries the swap button centred
+            // on it. Apple's is a white circle with a black S-shaped
+            // double arrow (measured ~19×19pt); no SF Symbol draws
+            // it, so it is hand-drawn (DualSwapIcon), like the
+            // translate bubbles icon in D.
             ZStack {
                 Divider()
                 Button {
                     swapDualLanguages()
                 } label: {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
-                        .padding(10)
-                        .background(Color(.tertiarySystemFill), in: Circle())
+                    DualSwapIcon()
+                        .frame(width: 20, height: 20)
+                        .frame(width: 44, height: 44)
+                        .background(Color(.secondarySystemGroupedBackground), in: Circle())
+                        .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("互换语种")
             }
 
-            // Bottom half: me.
+            // Bottom half: me. Apple's layout packs the content
+            // toward the bottom edge — empty space below the
+            // divider, then the bubble, then the mic at the bottom
+            // centre. The 86pt bottom padding leaves room for the
+            // corner buttons below the mic, like Apple's.
             ZStack {
-                Color(.systemBackground)
-                VStack(spacing: 12) {
+                Color(.systemGroupedBackground)
+                VStack(spacing: 31) {
+                    Spacer()
                     // FF3: the bottom bubble, right on screen.
                     HStack(spacing: 0) {
-                        Spacer().frame(width: 44)
+                        Spacer()
                         dualBubble(
                             languageName: bottomBubbleLanguageName,
                             main: dualBubbleTexts?.bottomMain,
@@ -632,45 +649,53 @@ struct FaceToFaceView: View {
                         continuousWaveform
                     }
                     errorBlock
-                    Spacer()
-                    // FF5: the footnote, above the corner buttons.
-                    Text("手机放两个人中间，上半屏倒过来给对面的人；点右下角 × 退出双人模式回单人。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.bottom, 56)
+                    // C2 (Apple round): the footnote is gone —
+                    // Apple's page has no footnote text.
                 }
-                .padding()
+                .padding(.horizontal, 4)
+                .padding(.top, 16)
+                .padding(.bottom, 86)
             }
         }
-        // Item 7 (23:24): in face-to-face mode the view button
-        // moves to the bottom-left corner, and the bottom-right
-        // becomes an X that goes back to single mode.
+        // C1/C2 (Apple round): the bottom corners are plain white
+        // circles — left "…" opens the language card, right × goes
+        // back to single mode. Measured off Apple's screenshot:
+        // 44pt circles, 30pt from the side edges, 28pt above the
+        // screen bottom.
         .overlay(alignment: .bottom) {
             HStack {
                 Button {
-                    showingViewPicker = true
+                    showingLanguageCard = true
                 } label: {
-                    Image(systemName: "person.2")
-                        .font(.title3)
+                    Image(systemName: "ellipsis")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
                         .frame(width: 44, height: 44)
-                        .liquidGlass(in: Circle())
+                        .background(Color(.secondarySystemGroupedBackground), in: Circle())
+                        .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 2)
                 }
-                .accessibilityLabel("视图")
+                .accessibilityLabel("语言")
                 Spacer()
                 Button {
                     isSingleMode = true
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.title3)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
                         .frame(width: 44, height: 44)
-                        .liquidGlass(in: Circle())
+                        .background(Color(.secondarySystemGroupedBackground), in: Circle())
+                        .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 2)
                 }
                 .accessibilityLabel("返回单人模式")
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 12)
+            .padding(.horizontal, 30)
+            .padding(.bottom, 28)
         }
+        // C1 (Apple round): the page runs edge to edge like
+        // Apple's — the divider sits at the screen midpoint and
+        // the top mic just below the status bar; without this the
+        // safe area would push both halves down ~59pt.
+        .ignoresSafeArea()
     }
 
     /// Item 7: single-mode mic — one button for both directions
@@ -738,23 +763,26 @@ struct FaceToFaceView: View {
         bottomBubbleLanguage = top
     }
 
-    /// FF2/FF3: one face-to-face bubble, like the preview — a glass
-    /// card with a language row (name + up/down chevrons) and the
-    /// main text big with the other language small below it. Empty:
-    /// the preview's placeholder ("轻点麦克风来说话" up top,
-    /// "Tap mic to speak" down below).
+    /// C3 (Apple round): one face-to-face bubble — a plain white
+    /// card (no glass, no tail: Apple's dual bubbles have no tails,
+    /// verified by pixel scan — flat top and bottom edges) with a
+    /// language row (name + up/down chevrons) and the main text big
+    /// with the other language small below it. Empty: the
+    /// placeholder ("轻点麦克风来说话" up top, "Tap mic to speak"
+    /// down below). Sizes off Apple's screenshot: label 17pt,
+    /// main 28pt, placeholder 23pt.
     private func dualBubble(languageName: String, main: String?, sub: String?, placeholder: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 Text(languageName)
-                    .font(.system(size: 15))
+                    .font(.headline)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 12))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)
             }
             if let main {
                 Text(main)
-                    .font(.system(size: 19, weight: .semibold))
+                    .font(.system(size: 28, weight: .semibold))
                 if let sub, !sub.isEmpty {
                     Text(sub)
                         .font(.system(size: 14))
@@ -763,13 +791,17 @@ struct FaceToFaceView: View {
             } else {
                 Text(placeholder)
                     .font(.system(size: 23, weight: .semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Color(.quaternaryLabel))
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: 320, alignment: .leading)
         .padding(.horizontal, 18)
-        .padding(.vertical, 14)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 20))
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 20)
+                .fill(Color(.secondarySystemGroupedBackground))
+                .shadow(color: .black.opacity(0.06), radius: 8, x: 0, y: 2)
+        )
     }
 
     /// FF1/FF3: a face-to-face mic button — a round mic like the
@@ -795,8 +827,12 @@ struct FaceToFaceView: View {
             // (paused stays red too, like the preview) — only the
             // not-started state is light green.
             if isContinuousMode { return isContinuousStarted ? Color.red : Color.green.opacity(0.3) }
-            if listening { return Color.green }
-            return Color.accentColor
+            // C1/C2 (Apple round): the one-shot mic is Apple's
+            // solid teal, idle and listening — like the single-mode
+            // mic in B4. (The brief's "bigger than the current 76"
+            // was backwards: Apple's mic is 64pt, smaller than the
+            // old 76pt — measured off the screenshot.)
+            return appleTeal
         }()
         let iconColor: Color = {
             if isContinuousMode { return isContinuousStarted ? Color.white : Color.green }
@@ -808,7 +844,7 @@ struct FaceToFaceView: View {
                 Group {
                     if !isContinuousStarted {
                         Image(systemName: "mic.fill")
-                            .font(.title2)
+                            .font(.system(size: 28))
                     } else if isContinuousPaused {
                         VStack(spacing: 2) {
                             Text(continuousTimeText)
@@ -825,10 +861,12 @@ struct FaceToFaceView: View {
                 }
             } else {
                 Image(systemName: listening ? "stop.fill" : "mic.fill")
-                    .font(.title2)
+                    .font(.system(size: 28))
             }
         }
-        .frame(width: 76, height: 76)
+        // C1/C2 (Apple round): 64pt, measured off Apple's
+        // screenshot (mic glyph ~28pt, like the single-mode mic).
+        .frame(width: 64, height: 64)
         .background(buttonColor, in: Circle())
         .foregroundStyle(iconColor)
         .opacity(busyElsewhere && !isContinuousMode ? 0.5 : 1)
@@ -1599,6 +1637,46 @@ private struct SingleBubbleShape: Shape {
         tail.closeSubpath()
         path.addPath(tail)
         return path
+    }
+}
+
+/// C1 (Apple round): the divider swap glyph — two curved arrows
+/// forming an S (measured 19×19pt off Apple's screenshot). No SF
+/// Symbol draws it, so it is hand-drawn: the left arrow points
+/// down, the right arrow points up, joined by U-bends.
+private struct DualSwapIcon: View {
+    var body: some View {
+        ZStack {
+            // Left arrow: top bend + stem down + down arrowhead.
+            Path { p in
+                p.move(to: CGPoint(x: 15, y: 7))
+                p.addArc(center: CGPoint(x: 10, y: 7), radius: 5, startAngle: .degrees(0), endAngle: .degrees(180), clockwise: false)
+                p.addLine(to: CGPoint(x: 5, y: 14))
+            }
+            .stroke(Color.primary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            Path { p in
+                p.move(to: CGPoint(x: 1, y: 14))
+                p.addLine(to: CGPoint(x: 9, y: 14))
+                p.addLine(to: CGPoint(x: 5, y: 20))
+                p.closeSubpath()
+            }
+            .fill(Color.primary)
+            // Right arrow: bottom bend + stem up + up arrowhead.
+            Path { p in
+                p.move(to: CGPoint(x: 5, y: 13))
+                p.addArc(center: CGPoint(x: 10, y: 13), radius: 5, startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
+                p.addLine(to: CGPoint(x: 15, y: 6))
+            }
+            .stroke(Color.primary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            Path { p in
+                p.move(to: CGPoint(x: 11, y: 6))
+                p.addLine(to: CGPoint(x: 19, y: 6))
+                p.addLine(to: CGPoint(x: 15, y: 0))
+                p.closeSubpath()
+            }
+            .fill(Color.primary)
+        }
+        .frame(width: 20, height: 20)
     }
 }
 
