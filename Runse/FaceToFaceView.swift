@@ -158,16 +158,23 @@ struct FaceToFaceView: View {
     private var latestTurn: FaceTurn? { turns.last }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if isSingleMode {
-                    singleModeView
-                } else {
-                    dualModeView
-                }
+        // 1.5-1: no NavigationStack here on purpose. A NavigationStack
+        // swallows the ancestor .safeAreaInset, so the ContentView
+        // pill inset never reached this page: the page bottom sat at
+        // the home-indicator line (898pt) instead of above the pill
+        // (824pt), and the 38pt mic padding was measured from the
+        // wrong baseline — the mic ended ~39pt under the pill top on
+        // the 1.4 device shot. With the stack gone the page is a plain
+        // ZStack child, the inset applies, and the 38pt means 38pt
+        // above the pill top. The stack was only holding a hidden
+        // navigation bar (no links, no destinations, no dismiss);
+        // the sheets below keep their own NavigationStacks.
+        Group {
+            if isSingleMode {
+                singleModeView
+            } else {
+                dualModeView
             }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .navigationBar)
         }
         .sheet(isPresented: $showingViewPicker) {
             ConversationViewPicker(isSingleMode: $isSingleMode)
