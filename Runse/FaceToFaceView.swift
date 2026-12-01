@@ -692,6 +692,7 @@ struct FaceToFaceView: View {
                         .background(Color(.secondarySystemGroupedBackground), in: Circle())
                         .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 2)
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("语言")
                 Spacer()
                 Button {
@@ -704,6 +705,7 @@ struct FaceToFaceView: View {
                         .background(Color(.secondarySystemGroupedBackground), in: Circle())
                         .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 2)
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("返回单人模式")
             }
             .padding(.horizontal, 30)

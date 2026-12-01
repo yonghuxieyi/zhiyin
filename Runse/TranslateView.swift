@@ -434,6 +434,7 @@ struct TranslateView: View {
                     .background(Color(.secondarySystemGroupedBackground), in: Circle())
                     .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 2)
             }
+            .buttonStyle(.plain)
             .accessibilityLabel("收藏与历史")
             .frame(width: 99, alignment: .leading)
             Spacer()
@@ -457,6 +458,7 @@ struct TranslateView: View {
                             .background(Color(.secondarySystemGroupedBackground), in: Circle())
                             .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 2)
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel("完成并翻译")
                 }
                 // Item 5: the "..." menu is now an Apple-style card
@@ -473,6 +475,7 @@ struct TranslateView: View {
                         .background(Color(.secondarySystemGroupedBackground), in: Circle())
                         .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 2)
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("更多选项")
             }
             .frame(width: 99, alignment: .trailing)
