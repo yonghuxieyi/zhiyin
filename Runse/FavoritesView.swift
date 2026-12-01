@@ -8,6 +8,7 @@ import SwiftUI
 /// (HistoryView and VocabView stay for Settings → 记录.)
 struct FavoritesView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
     @Query(sort: \VocabularyEntry.createdAt, order: .reverse) private var vocab: [VocabularyEntry]
     @Query(sort: \TransformHistory.timestamp, order: .reverse) private var history: [TransformHistory]
     @State private var searchText = ""
@@ -32,17 +33,11 @@ struct FavoritesView: View {
 
     var body: some View {
         List {
-            if filteredVocab.isEmpty && filteredHistory.isEmpty {
-                ContentUnavailableView(
-                    "没有匹配的结果",
-                    systemImage: "magnifyingglass",
-                    description: Text(searchText.isEmpty ? "收藏的句子和翻过的内容会记在这里。" : "没有匹配 “\(searchText)” 的内容。")
-                )
-            }
-
+            // F4: no whole-page empty view — when everything is empty,
+            // each section shows its own empty text (preview).
             Section("个人收藏") {
                 if filteredVocab.isEmpty {
-                    Text(searchText.isEmpty ? "生词本还是空的" : "没有匹配的收藏")
+                    Text(searchText.isEmpty ? "还没有收藏。在首页翻译后点星标，译文就存到这里。" : "没有匹配的收藏")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(filteredVocab) { item in
@@ -64,7 +59,7 @@ struct FavoritesView: View {
 
             Section("最近项目") {
                 if filteredHistory.isEmpty {
-                    Text(searchText.isEmpty ? "没有历史记录" : "没有匹配的历史")
+                    Text(searchText.isEmpty ? "还没有最近项目。在首页翻一段、或在对话页用一次连续模式，就会出现在这里。" : "没有匹配的历史")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(filteredHistory) { item in
@@ -91,6 +86,13 @@ struct FavoritesView: View {
             }
         }
         .navigationTitle("个人收藏")
-        .searchable(text: $searchText, prompt: "搜索原文、译文或模型")
+        .searchable(text: $searchText, prompt: "搜索收藏和最近项目")
+        // F5: visible close button (preview) — the sheet had none,
+        // only swipe-to-dismiss. Same "‹ ..." style as Settings.
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                Button("‹ 返回") { dismiss() }
+            }
+        }
     }
 }

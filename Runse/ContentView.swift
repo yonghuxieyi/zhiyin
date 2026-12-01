@@ -1065,7 +1065,6 @@ struct HistoryView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \TransformHistory.timestamp, order: .reverse) private var items: [TransformHistory]
     @State private var searchText = ""
-    @State private var showingClearConfirm = false
 
     private var filtered: [TransformHistory] {
         guard !searchText.isEmpty else { return items }
@@ -1081,9 +1080,9 @@ struct HistoryView: View {
         List {
             if filtered.isEmpty {
                 ContentUnavailableView(
-                    "没有历史记录",
+                    searchText.isEmpty ? "还没有记录" : "没有历史记录",
                     systemImage: "clock",
-                    description: Text(searchText.isEmpty ? "翻过的内容会记在这里。" : "没有匹配 “\(searchText)” 的记录。")
+                    description: Text(searchText.isEmpty ? "在首页翻一段、或在对话页用一次连续模式，记录会自动存到这里。" : "没有匹配 “\(searchText)” 的记录。")
                 )
             }
             ForEach(filtered) { item in
@@ -1109,31 +1108,19 @@ struct HistoryView: View {
             }
         }
         .navigationTitle("历史记录")
-        .searchable(text: $searchText, prompt: "搜索原文、译文或模型")
+        .searchable(text: $searchText, prompt: "搜索历史")
+        // HR3: export moves from the top-right corner to a bottom
+        // "导出全部" button (preview); HR4: no clear button at all.
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .bottomBar) {
                 ShareLink(
-                    item: HistoryExporter.text(for: filtered),
+                    item: HistoryExporter.text(for: items),
                     preview: SharePreview("历史记录", image: Image(systemName: "clock"))
                 ) {
-                    Label("导出", systemImage: "square.and.arrow.up")
+                    Label("导出全部", systemImage: "square.and.arrow.up")
                 }
-                .disabled(filtered.isEmpty)
+                .disabled(items.isEmpty)
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("清空") {
-                    showingClearConfirm = true
-                }
-            }
-        }
-        .confirmationDialog("清空全部历史记录？", isPresented: $showingClearConfirm, titleVisibility: .visible) {
-            Button("清空全部", role: .destructive) {
-                for item in items { modelContext.delete(item) }
-                try? modelContext.save()
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("此操作不可恢复。")
         }
     }
 }

@@ -23,7 +23,7 @@ struct VocabView: View {
                 ContentUnavailableView(
                     "生词本还是空的",
                     systemImage: "bookmark",
-                    description: Text("翻译页点译文旁的“收藏”，好句子和专业词就存到这里。")
+                    description: Text("首页译文卡片下面点星标'收藏'，好句子和专业词就存到这里。")
                 )
             }
             ForEach(filtered) { item in
@@ -43,6 +43,6 @@ struct VocabView: View {
             }
         }
         .navigationTitle("生词本")
-        .searchable(text: $searchText, prompt: "搜索原文或译文")
+        .searchable(text: $searchText, prompt: "搜索生词本")
     }
 }
