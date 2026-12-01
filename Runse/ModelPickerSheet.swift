@@ -14,19 +14,12 @@ struct ModelPickerSheet: View {
     @State private var voiceConfigured = false
     @State private var qwenConfigured = false
     @State private var deepSeekConfigured = false
-    @State private var searchText = ""
 
     private let settings = SettingsStore()
 
     var body: some View {
         NavigationStack {
             List {
-                if !connectivity.isOnline {
-                    Section {
-                        Label("没有网络，云端模型不可选。", systemImage: "wifi.slash")
-                            .foregroundStyle(.orange)
-                    }
-                }
                 ForEach(ModelGroup.allCases) { group in
                     let options = filteredOptions(for: group)
                     if !options.isEmpty {
@@ -43,8 +36,31 @@ struct ModelPickerSheet: View {
                         }
                     }
                 }
+                // MP2 (audit): the preview's voice group has one row,
+                // "豆包语音" — and the preview marks it noSelect: it
+                // is a voice service, not a translation model (S13),
+                // so this row is display-only. It never writes
+                // selectedModelOptionID and never shows a checkmark.
+                // Voice is configured in Settings → 语音, which is
+                // right underneath this sheet.
+                Section(ModelGroup.voice.title) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("豆包语音")
+                                .foregroundStyle(.primary)
+                            Text("火山豆包流式识别 + 合成")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            if !voiceConfigured {
+                                Text("未配置 AppID 和 Access Token")
+                                    .font(.caption)
+                                    .foregroundStyle(.orange)
+                            }
+                        }
+                        Spacer()
+                    }
+                }
             }
-            .searchable(text: $searchText, prompt: "搜索模型")
             .navigationTitle("选择模型")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -66,13 +82,10 @@ struct ModelPickerSheet: View {
     }
 
     private func filteredOptions(for group: ModelGroup) -> [ModelOption] {
-        let options = ModelCatalog.options(voiceConfigured: voiceConfigured, qwenConfigured: qwenConfigured, deepSeekConfigured: deepSeekConfigured)
+        // MP3 (audit): no search box in the preview's picker, so no
+        // filtering here — the search state and .searchable are gone.
+        ModelCatalog.options(voiceConfigured: voiceConfigured, qwenConfigured: qwenConfigured, deepSeekConfigured: deepSeekConfigured)
             .filter { $0.group == group }
-        guard !searchText.isEmpty else { return options }
-        return options.filter {
-            $0.name.localizedCaseInsensitiveContains(searchText)
-                || $0.detail.localizedCaseInsensitiveContains(searchText)
-        }
     }
 
     private func apply(_ option: ModelOption) {
@@ -115,11 +128,11 @@ struct ModelOptionRow: View {
                         Text(statusText)
                             .font(.caption)
                             .foregroundStyle(.orange)
-                    } else if isCloud && !isOnline {
-                        Text("无网络，不可选")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
                     }
+                    // MP3 (audit): no network prompt in the preview's
+                    // picker — the "无网络，不可选" caption is gone.
+                    // Cloud rows still grey out and refuse taps when
+                    // offline (isDisabled), just without the caption.
                 }
                 Spacer()
                 if isSelected {
