@@ -204,16 +204,6 @@ struct TranslateView: View {
                         .frame(minHeight: 120, maxHeight: 320)
                         .focused($inputFocused)
                         .scrollContentBackground(.hidden)
-                        .toolbar {
-                            ToolbarItemGroup(placement: .keyboard) {
-                                Button("Select All") {
-                                    UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil)
-                                }
-                                .disabled(!inputFocused || inputText.isEmpty)
-                                Spacer()
-                                Button("Done") { inputFocused = false }
-                            }
-                        }
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 Button {
