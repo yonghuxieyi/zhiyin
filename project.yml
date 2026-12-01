@@ -12,8 +12,8 @@ settings:
     IPHONEOS_DEPLOYMENT_TARGET: 18.0
     PRODUCT_BUNDLE_IDENTIFIER: com.yonghuxieyi.zhiyin
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "1.1"
-    CURRENT_PROJECT_VERSION: 2
+    MARKETING_VERSION: "1.2"
+    CURRENT_PROJECT_VERSION: 3
   configs:
     Debug:
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
@@ -35,8 +35,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.yonghuxieyi.zhiyin.core
         DEFINES_MODULE: YES
         GENERATE_INFOPLIST_FILE: YES
-        MARKETING_VERSION: "1.1"
-        CURRENT_PROJECT_VERSION: 2
+        MARKETING_VERSION: "1.2"
+        CURRENT_PROJECT_VERSION: 3
   Runse:
     type: application
     platform: iOS
