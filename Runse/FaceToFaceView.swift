@@ -45,6 +45,10 @@ struct FaceToFaceView: View {
     @State private var listeningSide: FaceSide?
     @State private var liveTranscript = ""
     @State private var errorMessage: String?
+    /// B7 (Apple round): voice-not-configured is a prominent alert,
+    /// not the small red error line — tap / long-press on the mic
+    /// with no voice config shows it.
+    @State private var showingVoiceConfigAlert = false
     @State private var isWorking = false
 
     private let pipeline = TranslationPipeline()
@@ -104,7 +108,8 @@ struct FaceToFaceView: View {
     /// What each toggle does in conversation:
     /// - 播放翻译: translations are read aloud automatically.
     ///   One-shot: the turn's translation is spoken at the end of
-    ///   translateAndSpeak (off → text only, 重播 still plays it).
+    ///   translateAndSpeak (off → text only; dual mode's 重播 still
+    ///   plays it on demand).
     ///   Continuous: the engine's speaker/streaming closures check
     ///   the setting live per segment (off → subtitles only).
     /// - 自动翻译: input is translated without being asked. One-shot:
@@ -154,82 +159,7 @@ struct FaceToFaceView: View {
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(isSingleMode ? .visible : .hidden, for: .navigationBar)
-            .toolbar {
-                if isSingleMode {
-                    // Item 10 (23:49/23:50): in continuous mode the
-                    // top-left (where the view button was) shows the
-                    // consumption number only, no label; the title
-                    // stays centred no matter how wide the side items
-                    // are, so the trailing item is an invisible block
-                    // the same width as the leading one.
-                    ToolbarItem(placement: .topBarLeading) {
-                        Group {
-                            if isContinuousMode {
-                                Text(consumptionText)
-                                    .font(.subheadline)
-                                    .fontWeight(.semibold)
-                                    .accessibilityLabel("今日已用同传分钟数")
-                            } else {
-                                Button {
-                                    showingViewPicker = true
-                                } label: {
-                                    Image(systemName: "person")
-                                }
-                                .accessibilityLabel("视图")
-                            }
-                        }
-                        .frame(width: 64, alignment: .leading)
-                    }
-                    ToolbarItem(placement: .principal) {
-                        // 2026-11-27: in continuous mode the title
-                        // is 同传; pausing is still continuous, so
-                        // it only returns to 对话 on a real stop.
-                        // CC3/X2: the 同传 title is the preview's
-                        // flowing rainbow (8 stops, first == last);
-                        // while the session is running, a faint
-                        // rainbow shimmer sits behind the title only
-                        // (not started / paused: no shimmer; exit:
-                        // back to the plain 对话 title).
-                        Group {
-                            if isContinuousMode {
-                                Text("同传")
-                                    .font(.headline)
-                                    .foregroundStyle(simGradient(phase: titleFlowPhase, opacity: 1))
-                                    .background {
-                                        if isContinuousStarted && !isContinuousPaused {
-                                            RoundedRectangle(cornerRadius: 999)
-                                                .fill(simGradient(phase: titleFlowPhase, opacity: 0.45))
-                                                .padding(.horizontal, -20)
-                                                .padding(.vertical, -9)
-                                                .blur(radius: 12)
-                                                .opacity(0.38)
-                                        }
-                                    }
-                                    .onAppear { startTitleFlow() }
-                            } else {
-                                Text("对话")
-                                    .font(.headline)
-                            }
-                        }
-                    }
-                    // Item 11 (22:51): the language card opens from
-                    // the top-right "…". The button overlays the
-                    // invisible spacer, so the overlay adds no width
-                    // and the title stays centred (23:50).
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Color.clear.frame(width: 64, height: 44)
-                            .overlay(alignment: .trailing) {
-                                Button {
-                                    showingLanguageCard = true
-                                } label: {
-                                    Image(systemName: "ellipsis.circle")
-                                }
-                                .accessibilityLabel("语言")
-                            }
-                    }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
         }
         .sheet(isPresented: $showingViewPicker) {
             ConversationViewPicker(isSingleMode: $isSingleMode)
@@ -240,6 +170,13 @@ struct FaceToFaceView: View {
                 autoTranslateEnabled: $autoTranslateEnabled,
                 detectLanguageEnabled: $detectLanguageEnabled
             )
+        }
+        // B7 (Apple round): unconfigured voice is an alert that
+        // points at Settings → 语音设置, not a small red line.
+        .alert("语音未配置", isPresented: $showingVoiceConfigAlert) {
+            Button("知道了", role: .cancel) {}
+        } message: {
+            Text("去设置 → 语音设置，填写豆包 AppID 和 Access Token 后再试。")
         }
         // Item 8: switching single / face-to-face ends a continuous
         // session — its controls live on the mic of the current mode.
@@ -286,151 +223,227 @@ struct FaceToFaceView: View {
         }
     }
 
-    /// Item 7: single-person mode (the default, 21:33) — a
-    /// conversation list with the mic at the bottom of the screen
-    /// (23:28). No language-pair row, no middle instruction card,
-    /// no bottom continuous-mode card (23:21 — none of the three
-    /// exist in this view, so single mode is built without them);
-    /// continuous mode stays on the mic long-press (item 8).
+    /// B1/B2 (Apple round): the single-mode top bar, built by hand —
+    /// the iOS 26 toolbar wraps its buttons in glass capsules, but
+    /// Apple uses a plain white "视图" capsule (left) and a plain
+    /// white "…" circle (right). The side slots stay 64pt wide so
+    /// the centred title never drifts (same trick as the old
+    /// toolbar). In continuous mode the left slot shows the
+    /// consumption number instead (Item 10) and the title is 同传
+    /// with the rainbow flow (CC3/X2).
+    private var singleTopBar: some View {
+        HStack {
+            Group {
+                if isContinuousMode {
+                    Text(consumptionText)
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .accessibilityLabel("今日已用同传分钟数")
+                } else {
+                    Button {
+                        showingViewPicker = true
+                    } label: {
+                        Text("视图")
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 11)
+                            .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+                            .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 2)
+                    }
+                    .accessibilityLabel("视图")
+                }
+            }
+            .frame(width: 64, alignment: .leading)
+            Spacer()
+            Group {
+                if isContinuousMode {
+                    Text("同传")
+                        .font(.headline)
+                        .foregroundStyle(simGradient(phase: titleFlowPhase, opacity: 1))
+                        .background {
+                            if isContinuousStarted && !isContinuousPaused {
+                                RoundedRectangle(cornerRadius: 999)
+                                    .fill(simGradient(phase: titleFlowPhase, opacity: 0.45))
+                                    .padding(.horizontal, -20)
+                                    .padding(.vertical, -9)
+                                    .blur(radius: 12)
+                                    .opacity(0.38)
+                            }
+                        }
+                        .onAppear { startTitleFlow() }
+                } else {
+                    Text("对话")
+                        .font(.headline)
+                }
+            }
+            Spacer()
+            Button {
+                showingLanguageCard = true
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .frame(width: 44, height: 44)
+                    .background(Color(.secondarySystemGroupedBackground), in: Circle())
+                    .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 2)
+            }
+            .accessibilityLabel("语言")
+            .frame(width: 64, alignment: .trailing)
+        }
+    }
+
+    /// B3 (Apple round): single-person mode, Apple's structure —
+    /// a custom top bar, an empty middle, then the two language
+    /// bubbles (target right, source left) and the big teal mic at
+    /// the bottom, above the pill nav (the pill lives in the
+    /// TabView's bottom safe-area inset since D, so the mic sits
+    /// above it by construction). The old scrolling subtitle list
+    /// and empty-state text are gone: the latest exchange lives in
+    /// the bubbles. The pending-transcript row (Item 11, 自动翻译
+    /// off) stays as a slim row above the bubbles — it is a
+    /// functional control, not a subtitle.
     private var singleModeView: some View {
         VStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if isContinuousMode {
-                            // Item 9 (21:58): scrolling subtitles —
-                            // the live engine's segments and draft.
-                            ForEach(interpretEngine.segments) { segment in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(segment.sourceText)
-                                        .font(.body)
-                                    Text(segment.translationText)
-                                        .font(.body)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            if !interpretEngine.liveDraftSource.isEmpty || !interpretEngine.liveDraftTranslation.isEmpty {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(interpretEngine.liveDraftSource)
-                                        .font(.body)
-                                        .foregroundStyle(.primary.opacity(0.6))
-                                    Text(interpretEngine.liveDraftTranslation)
-                                        .font(.body)
-                                        .foregroundStyle(.secondary.opacity(0.6))
-                                }
-                            }
-                            if interpretEngine.segments.isEmpty && interpretEngine.liveDraftSource.isEmpty && interpretEngine.liveDraftTranslation.isEmpty {
-                                // 2026-11-27: not started yet — do
-                                // not claim a session is running.
-                                Text(isContinuousStarted ? "连续对话进行中，说话后译文会滚动出现在这里。" : "点一下麦克风开始，说话后译文会滚动出现在这里。")
-                                    .font(.callout)
-                                    .foregroundStyle(.secondary)
-                                    .multilineTextAlignment(.center)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.top, 32)
-                            }
-                        } else {
-                            ForEach(turns) { turn in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(turn.source)
-                                        .font(.body)
-                                    Text(turn.translation)
-                                        .font(.body)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            if !liveTranscript.isEmpty {
-                                Text(liveTranscript)
-                                    .font(.callout)
-                                    .foregroundStyle(.tertiary)
-                            }
-                            if turns.isEmpty && liveTranscript.isEmpty {
-                                Text("点下面的麦克风说话，译文会出现在这里。")
-                                    .font(.callout)
-                                    .foregroundStyle(.secondary)
-                                    .multilineTextAlignment(.center)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.top, 32)
-                            }
-                        }
-                        Color.clear.frame(height: 1).id("listBottom")
-                    }
-                    .padding()
-                }
-                .onChange(of: turns.count) { _, _ in
-                    withAnimation { proxy.scrollTo("listBottom", anchor: .bottom) }
-                }
-                .onChange(of: interpretEngine.segments.count) { _, _ in
-                    withAnimation { proxy.scrollTo("listBottom", anchor: .bottom) }
-                }
-                .onChange(of: interpretEngine.liveDraftSource) { _, _ in
-                    guard !interpretEngine.liveDraftSource.isEmpty else { return }
-                    withAnimation { proxy.scrollTo("listBottom", anchor: .bottom) }
-                }
-            }
-            VStack(spacing: 12) {
-                // Item 9 (21:51): a small sound-wave animation while
-                // the continuous session is live.
-                if isContinuousMode {
-                    continuousWaveform
-                }
-                // Item 11: 自动翻译 off — the finished transcript
-                // waits here with a manual 翻译 button.
-                if let pendingTranscript, !isContinuousMode {
-                    HStack(spacing: 8) {
-                        Text(pendingTranscript)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                        Spacer()
-                        Button("翻译") {
-                            Task { await translatePending() }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(isWorking)
-                    }
-                }
-                HStack {
-                    Spacer()
-                    Button {
-                        Task { await replayLatest() }
-                    } label: {
-                        Label("重播", systemImage: "speaker.wave.2")
-                    }
-                    .buttonStyle(.bordered)
-                    // Item 8: replay would talk over a live continuous
-                    // session, so it is off while one is running.
-                    .disabled(latestTurn == nil || isWorking || isContinuousMode)
-                    Spacer()
-                    singleMicButton
-                    Spacer()
-                    if isWorking {
-                        Button {
-                            toggleTask?.cancel()
-                        } label: {
-                            Label("取消", systemImage: "xmark.circle")
-                        }
-                        .buttonStyle(.bordered)
-                    } else {
-                        Color.clear.frame(width: 76, height: 36)
-                    }
-                    Spacer()
-                }
-                // S1: the hint under the mic, like the preview —
-                // tap to start/stop, long-press 1 s for continuous.
-                // Solo mode only: in continuous mode tap/long-press
-                // mean pause/resume and exit instead.
-                if !isContinuousMode {
-                    Text("点一下开始，再点一下关闭 · 长按 1 秒进入连续对话")
-                        .font(.footnote)
+            singleTopBar
+                .padding(.horizontal, 20)
+                .padding(.top, 6)
+            Spacer()
+            // Item 11: 自动翻译 off — the finished transcript
+            // waits here with a manual 翻译 button.
+            if let pendingTranscript, !isContinuousMode {
+                HStack(spacing: 8) {
+                    Text(pendingTranscript)
+                        .font(.callout)
                         .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
+                        .lineLimit(2)
+                    Spacer()
+                    Button("翻译") {
+                        Task { await translatePending() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isWorking)
                 }
-                errorBlock
+                .padding(.horizontal, 20)
+                .padding(.bottom, 12)
             }
-            .padding()
+            // The two bubbles: target on the right, source on the
+            // left, like Apple's.
+            VStack(spacing: 16) {
+                singleTargetBubble
+                singleSourceBubble
+            }
+            .padding(.horizontal, 16)
+            // Item 9 (21:51): a small sound-wave animation while
+            // the continuous session is live.
+            if isContinuousMode {
+                continuousWaveform
+                    .padding(.top, 16)
+            }
+            // S2: cancelling a running translation has no other
+            // entry — a small 取消 above the mic, only while working.
+            if isWorking {
+                Button {
+                    toggleTask?.cancel()
+                } label: {
+                    Label("取消", systemImage: "xmark.circle")
+                }
+                .buttonStyle(.bordered)
+                .padding(.top, 16)
+            }
+            singleMicButton
+                .padding(.top, 24)
+                .padding(.bottom, 8)
+            errorBlock
         }
+        .background(Color(.systemGroupedBackground))
+    }
+
+    /// B3 (Apple round): what the two single-mode bubbles show —
+    /// the latest exchange's source (left) and translation (right).
+    /// One-shot: the latest turn, the live transcript while
+    /// listening, or the pending transcript (自动翻译 off).
+    /// Continuous: the engine's latest segment or live draft.
+    /// Empty: both bubbles show their language placeholders.
+    /// The bubble languages follow the turn (detected when the
+    /// 检测语言 toggle is on, else fixed 中文→英语).
+    private var bubbleContent: (source: String?, sourceLang: TextLanguage, sourceIsDraft: Bool, target: String?, targetLang: TextLanguage) {
+        if isContinuousMode {
+            if let segment = interpretEngine.segments.last {
+                let sourceLang = TextLanguage.detect(segment.sourceText)
+                return (segment.sourceText, sourceLang, false, segment.translationText, sourceLang == .chinese ? .english : .chinese)
+            }
+            if !interpretEngine.liveDraftSource.isEmpty || !interpretEngine.liveDraftTranslation.isEmpty {
+                let sourceLang = TextLanguage.detect(interpretEngine.liveDraftSource)
+                return (interpretEngine.liveDraftSource, sourceLang, true, interpretEngine.liveDraftTranslation, sourceLang == .chinese ? .english : .chinese)
+            }
+            return (nil, .chinese, false, nil, .english)
+        }
+        if let pendingTranscript {
+            let sourceLang = detectLanguageEnabled ? TextLanguage.detect(pendingTranscript) : .chinese
+            return (pendingTranscript, sourceLang, true, nil, sourceLang == .chinese ? .english : .chinese)
+        }
+        if let turn = latestTurn {
+            let sourceLang = detectLanguageEnabled ? TextLanguage.detect(turn.source) : .chinese
+            return (turn.source, sourceLang, false, turn.translation, sourceLang == .chinese ? .english : .chinese)
+        }
+        if !liveTranscript.isEmpty {
+            let sourceLang = detectLanguageEnabled ? TextLanguage.detect(liveTranscript) : .chinese
+            return (liveTranscript, sourceLang, true, nil, sourceLang == .chinese ? .english : .chinese)
+        }
+        return (nil, .chinese, false, nil, .english)
+    }
+
+    private var singleSourceBubble: some View {
+        let content = bubbleContent
+        return HStack {
+            singleBubble(language: content.sourceLang, text: content.source, isDraft: content.sourceIsDraft, tailLeading: true)
+            Spacer()
+        }
+    }
+
+    private var singleTargetBubble: some View {
+        let content = bubbleContent
+        return HStack {
+            Spacer()
+            singleBubble(language: content.targetLang, text: content.target, isDraft: false, tailLeading: false)
+        }
+    }
+
+    /// B3 (Apple round): one conversation bubble — a white card
+    /// with the language name + up/down chevrons on top and the
+    /// text large below, with a small tail at the bottom outer
+    /// corner, like Apple's. Draft text (live / pending) renders
+    /// secondary; finished text renders primary. The fill is the
+    /// grouped-background secondary colour (white in light mode,
+    /// dark grey in dark mode), like the home card in A8.
+    private func singleBubble(language: TextLanguage, text: String?, isDraft: Bool, tailLeading: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Text(language == .chinese ? "中文（普通话，简体）" : "英语（美国）")
+                    .font(.headline)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            if let text, !text.isEmpty {
+                Text(text)
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(isDraft ? .secondary : .primary)
+            } else {
+                Text(language == .chinese ? "输入文本" : "Enter text")
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(Color(.quaternaryLabel))
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .frame(maxWidth: 320, alignment: .leading)
+        .background(
+            SingleBubbleShape(tailLeading: tailLeading)
+                .fill(Color(.secondarySystemGroupedBackground))
+                .shadow(color: .black.opacity(0.06), radius: 8, x: 0, y: 2)
+        )
     }
 
     /// Item 7: the mic-permission error + Settings shortcut,
@@ -881,13 +894,16 @@ struct FaceToFaceView: View {
         }
     }
 
-    /// Item 8: the single-mode mic. Tap starts / stops (21:58);
-    /// long-press 1 second enters / exits continuous mode (21:54,
-    /// 22:59); in continuous mode tap pauses / resumes. Tap and
-    /// long-press are exclusive gestures — a quick tap never fires
-    /// the long-press, and a 1-second hold never fires the tap.
-    /// 2026-11-27: long-press enters the not-started state (mic
-    /// icon, light green, no time); tap there starts the session.
+    /// B4/B7 (Apple round): the single-mode mic. Idle: a solid
+    /// teal 64pt circle with a white mic, like Apple's (measured
+    /// 64pt, glyph ~28pt); listening swaps in the stop glyph, the
+    /// circle stays teal. No quota ring any more (B4) — quota lives
+    /// in Settings and the continuous-mode consumption number.
+    /// Tap / long-press are one exclusive gesture (B7): a quick tap
+    /// starts / stops (or pauses / resumes in continuous mode), a
+    /// 1-second hold enters / exits continuous mode — a hold never
+    /// also fires the tap. The continuous state machine itself is
+    /// untouched (light-green not-started, red + time once started).
     private var singleMicButton: some View {
         Group {
             if isContinuousMode {
@@ -903,10 +919,6 @@ struct FaceToFaceView: View {
                     } else {
                         VStack(spacing: 2) {
                             if isContinuousPaused {
-                                // 00:20 (final): paused — time at the top of
-                                // the button, the enlarged pause glyph
-                                // centered below it. The translucent-overlay
-                                // and arc versions are void.
                                 Text(continuousTimeText)
                                     .font(.caption)
                                     .fontWeight(.semibold)
@@ -928,71 +940,55 @@ struct FaceToFaceView: View {
                 .foregroundStyle(isContinuousStarted ? Color.white : Color.green)
             } else {
                 Image(systemName: listeningSide != nil ? "stop.fill" : "mic.fill")
-                    .font(.title2)
-                    .frame(width: 72, height: 72)
+                    .font(.system(size: 28))
+                    .frame(width: 64, height: 64)
                     .background(micButtonColor, in: Circle())
                     .foregroundStyle(micIconColor)
             }
         }
-        // Item 10 (22:44): the quota ring around the mic button.
-        .overlay(quotaRing(diameter: isContinuousMode ? 106 : 82))
-        .onTapGesture {
-            if isContinuousMode {
-                // 2026-11-27: tap in the not-started state
-                // starts the session; tap while started
-                // pauses / resumes it.
-                if isContinuousStarted {
-                    toggleContinuousPause()
-                } else {
-                    Task { await startContinuousSession() }
-                }
-            } else if !isWorking {
-                toggleTask = Task { await toggleSingleListening() }
-            }
-        }
-        .onLongPressGesture(minimumDuration: 1.0) {
-            if isContinuousMode {
-                Task { await stopContinuousMode() }
-            } else {
-                Task { await startContinuousMode() }
-            }
-        }
+        .gesture(
+            TapGesture()
+                .onEnded { handleSingleMicTap() }
+                .exclusively(before: LongPressGesture(minimumDuration: 1.0)
+                    .onEnded { _ in handleSingleMicLongPress() })
+        )
         .accessibilityLabel(singleMicLabel)
         .accessibilityAddTraits(.isButton)
     }
 
-    /// CC4: the quota ring around the mic button. The
-    /// live-interpretation allowance is 20 sessions/day; the ring
-    /// shows the fraction still free. Colours follow the preview's
-    /// quotaColor (percent remaining): green above 50%, yellow
-    /// above 25%, orange above 10%, red below that, grey at 0 —
-    /// and at 0 the button cannot enter continuous mode at all.
-    private var quotaRemaining: Int { interpretEngine.quota.liveSessionsRemaining }
-    private var quotaExhausted: Bool { quotaRemaining <= 0 }
-    private var quotaFraction: Double {
-        Double(quotaRemaining) / Double(InterpretationQuotaStore.liveSessionsFreePerDay)
-    }
-    private var quotaColor: Color {
-        // Preview hexes: #22c55e green, #eab308 yellow,
-        // #f97316 orange, #ef4444 red, #9a9aa3 grey at 0.
-        if quotaExhausted { return Color(red: 0x9a / 255, green: 0x9a / 255, blue: 0xa3 / 255) }
-        if quotaFraction > 0.50 { return Color(red: 0x22 / 255, green: 0xc5 / 255, blue: 0x5e / 255) }
-        if quotaFraction > 0.25 { return Color(red: 0xea / 255, green: 0xb3 / 255, blue: 0x08 / 255) }
-        if quotaFraction > 0.10 { return Color(red: 0xf9 / 255, green: 0x73 / 255, blue: 0x16 / 255) }
-        return Color(red: 0xef / 255, green: 0x44 / 255, blue: 0x44 / 255)
-    }
-    private func quotaRing(diameter: CGFloat) -> some View {
-        ZStack {
-            Circle().stroke(Color.gray.opacity(0.25), lineWidth: 4)
-            Circle()
-                .trim(from: 0, to: quotaFraction)
-                .stroke(quotaColor, lineWidth: 4)
-                .rotationEffect(.degrees(-90))
+    /// B7: the single-mode mic tap — tap in the not-started state
+    /// starts the session; tap while started pauses / resumes it
+    /// (2026-11-27). Otherwise tap starts / stops one-shot
+    /// listening.
+    private func handleSingleMicTap() {
+        if isContinuousMode {
+            if isContinuousStarted {
+                toggleContinuousPause()
+            } else {
+                Task { await startContinuousSession() }
+            }
+        } else if !isWorking {
+            toggleTask = Task { await toggleSingleListening() }
         }
-        .frame(width: diameter, height: diameter)
-        .allowsHitTesting(false)
     }
 
+    /// B7: the single-mode mic long-press — 1 second enters /
+    /// exits continuous mode.
+    private func handleSingleMicLongPress() {
+        if isContinuousMode {
+            Task { await stopContinuousMode() }
+        } else {
+            Task { await startContinuousMode() }
+        }
+    }
+
+    /// CC4: the live-interpretation allowance is 20 sessions/day.
+    /// At 0 free sessions left the mic goes the preview's grey
+    /// (#9a9aa3, white icon) and long-press cannot enter continuous
+    /// mode at all (the one-shot tap still works — it does not use
+    /// a live session). The quota ring around the mic is gone (B4).
+    private var quotaRemaining: Int { interpretEngine.quota.liveSessionsRemaining }
+    private var quotaExhausted: Bool { quotaRemaining <= 0 }
     /// Item 10 (23:49): the consumption number at the top-left
     /// during a continuous session — today's live minutes so far,
     /// including the running session. There is no per-minute price
@@ -1004,21 +1000,26 @@ struct FaceToFaceView: View {
         return String(format: "%.1f", total)
     }
 
-    /// Item 9 (21:51): the mic button shows whether it is in use —
-    /// grey when idle, green while listening or in continuous mode.
+    /// B4 (Apple round): Apple's teal, measured off the Apple
+    /// reference screenshots (home: #0ABCCC; the conversation mic
+    /// samples the same family).
+    private var appleTeal: Color {
+        Color(red: 0x0a / 255, green: 0xbc / 255, blue: 0xcc / 255)
+    }
+
+    /// B4 (Apple round): the one-shot mic is Apple's solid teal
+    /// when idle and while listening — the icon (mic / stop)
+    /// carries the state, like Apple's.
     /// CC4: at 0 free sessions left the button goes the preview's
     /// grey (#9a9aa3, white icon) and cannot enter continuous mode
     /// (the one-shot tap still works — it does not use a live
     /// session).
     private var micButtonColor: Color {
         if quotaExhausted { return Color(red: 0x9a / 255, green: 0x9a / 255, blue: 0xa3 / 255) }
-        return listeningSide != nil ? .green : Color(.systemGray5)
+        return appleTeal
     }
 
-    private var micIconColor: Color {
-        if quotaExhausted { return .white }
-        return listeningSide != nil ? .white : .primary
-    }
+    private var micIconColor: Color { .white }
 
     private var singleMicLabel: String {
         if isContinuousMode {
@@ -1098,7 +1099,7 @@ struct FaceToFaceView: View {
     private func startContinuousMode() async {
         guard !isContinuousMode, !isWorking, listeningSide == nil else { return }
         guard let config else {
-            errorMessage = "语音未配置。"
+            showingVoiceConfigAlert = true
             return
         }
         // Item 10 (22:44): no free live sessions left today — the
@@ -1126,7 +1127,7 @@ struct FaceToFaceView: View {
     private func startContinuousSession() async {
         guard isContinuousMode, !isContinuousStarted else { return }
         guard let config else {
-            errorMessage = "语音未配置。"
+            showingVoiceConfigAlert = true
             return
         }
         micHaptic(.medium)
@@ -1335,7 +1336,7 @@ struct FaceToFaceView: View {
             await stopListening()
         }
         guard let config else {
-            errorMessage = "语音未配置。"
+            showingVoiceConfigAlert = true
             return
         }
         errorMessage = nil
@@ -1496,7 +1497,7 @@ struct FaceToFaceView: View {
         }
         try? modelContext.save()
         // Item 11: 播放翻译 off — the turn shows as text only;
-        // 重播 still plays it on demand.
+        // dual mode's 重播 still plays it on demand.
         if playTranslationEnabled {
             await speak(translation)
         }
@@ -1575,6 +1576,29 @@ struct FaceToFaceView: View {
                 errorMessage = "语音合成失败：\((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)"
             }
         }
+    }
+}
+
+/// B3 (Apple round): a conversation bubble — a 20pt rounded
+/// rectangle with a small triangular tail hanging off the bottom
+/// outer corner, like Apple's.
+private struct SingleBubbleShape: Shape {
+    var tailLeading: Bool
+    func path(in rect: CGRect) -> Path {
+        var path = Path(roundedRect: rect, cornerRadius: 20)
+        var tail = Path()
+        if tailLeading {
+            tail.move(to: CGPoint(x: 20, y: rect.maxY - 2))
+            tail.addLine(to: CGPoint(x: 32, y: rect.maxY - 2))
+            tail.addLine(to: CGPoint(x: 16, y: rect.maxY + 9))
+        } else {
+            tail.move(to: CGPoint(x: rect.maxX - 32, y: rect.maxY - 2))
+            tail.addLine(to: CGPoint(x: rect.maxX - 20, y: rect.maxY - 2))
+            tail.addLine(to: CGPoint(x: rect.maxX - 16, y: rect.maxY + 9))
+        }
+        tail.closeSubpath()
+        path.addPath(tail)
+        return path
     }
 }
 
