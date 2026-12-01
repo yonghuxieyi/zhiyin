@@ -101,12 +101,12 @@ struct ContentView: View {
             case .conversation:
                 FaceToFaceView(
                     turns: $conversationTurns,
+                    isWorking: $conversationIsWorking,
+                    toggleTask: $conversationToggleTask,
                     pendingTranscript: $conversationPendingTranscript,
                     pendingSide: $conversationPendingSide,
                     topBubbleLanguage: $conversationTopBubbleLanguage,
-                    bottomBubbleLanguage: $conversationBottomBubbleLanguage,
-                    isWorking: $conversationIsWorking,
-                    toggleTask: $conversationToggleTask
+                    bottomBubbleLanguage: $conversationBottomBubbleLanguage
                 )
             }
         }
