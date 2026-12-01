@@ -23,24 +23,29 @@ struct LiveCameraView: View {
     @Query(sort: \PromptTemplate.name) private var templates: [PromptTemplate]
     @Query(sort: \GlossaryEntry.sourceTerm) private var glossaryEntries: [GlossaryEntry]
 
-    @StateObject private var camera = LiveCameraController()
-    @State private var translation = ""
-    @State private var lastTranslatedText = ""
-    @State private var isTranslating = false
+    // 1.4-1: hoisted to ContentView (manual tab switching rebuilds
+    // the page) — the controller as @ObservedObject, the data as
+    // @Binding, passed down from there. The rest of this view is
+    // unchanged; the camera session still starts on appear and
+    // stops (torch off) on disappear.
+    @ObservedObject var camera: LiveCameraController
+    @Binding var translation: String
+    @Binding var lastTranslatedText: String
+    @Binding var isTranslating: Bool
     /// N9: text that arrived while a translation was running. The
     /// old code dropped it, and a static camera never re-triggered,
     /// so the screen kept the old translation forever.
-    @State private var pendingText = ""
+    @Binding var pendingText: String
     @State private var errorMessage: String?
     /// Item 12: the language pair at the top (Apple style, like the
     /// translate page's card). Auto follows the detected language.
-    @State private var direction: TranslationDirection = .auto
+    @Binding var direction: TranslationDirection
     /// Item 12: a photo picked from the library, shown frozen.
     @State private var selectedPhoto: PhotosPickerItem?
     /// Item 12: the frozen still (shutter frame or picked photo).
     /// While set, live OCR results are ignored and the still's
     /// translation stays on screen; nil means live.
-    @State private var stillImage: UIImage?
+    @Binding var stillImage: UIImage?
     /// Item 12: torch state, mirrored from the controller.
     @State private var torchOn = false
     /// C3: read-aloud for the result popup — one-shot Doubao TTS,

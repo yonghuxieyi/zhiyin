@@ -41,7 +41,10 @@ struct FaceToFaceView: View {
     @Query(sort: \GlossaryEntry.sourceTerm) private var glossaryEntries: [GlossaryEntry]
 
     @State private var config: VolcanoVoiceConfig?
-    @State private var turns: [FaceTurn] = []
+    // 1.4-1: hoisted to ContentView (manual tab switching rebuilds
+    // the page) — @Binding, passed down from there. The rest of
+    // this view is unchanged.
+    @Binding var turns: [FaceTurn]
     @State private var listeningSide: FaceSide?
     @State private var liveTranscript = ""
     @State private var errorMessage: String?
@@ -49,7 +52,7 @@ struct FaceToFaceView: View {
     /// not the small red error line — tap / long-press on the mic
     /// with no voice config shows it.
     @State private var showingVoiceConfigAlert = false
-    @State private var isWorking = false
+    @Binding var isWorking: Bool
 
     private let pipeline = TranslationPipeline()
     private let recorder = VoiceRecorder()
@@ -62,7 +65,7 @@ struct FaceToFaceView: View {
     @State private var audioFeedTask: Task<Void, Never>?
     // S24: stored handle for the toggle/stop run — the 取消 button
     // (shown while translating) cancels it.
-    @State private var toggleTask: Task<Void, Never>?
+    @Binding var toggleTask: Task<Void, Never>?
     /// S14: one streaming TTS connection reused across turns (the
     /// client serves many sessions per connection); dropped on error
     /// so a broken socket does not poison later turns, and on
@@ -137,15 +140,20 @@ struct FaceToFaceView: View {
     /// Item 11: a finished transcript waiting for a manual 翻译 tap
     /// (自动翻译 off). Cleared by a new listen, by entering
     /// continuous mode, or by switching single / face-to-face.
-    @State private var pendingTranscript: String?
-    @State private var pendingSide: FaceSide?
+    /// 1.4-1: hoisted to ContentView — it is the user's spoken
+    /// content, and leaving the page mid-listen parks the final
+    /// text here (stopListening on disappear).
+    @Binding var pendingTranscript: String?
+    @Binding var pendingSide: FaceSide?
     private let settings = SettingsStore()
     /// FF2/FF3: which language each bubble shows big — the
     /// preview's top bubble is Chinese, the bottom one English;
     /// the divider swap button swaps them (like the preview demo,
     /// which swaps the two language labels).
-    @State private var topBubbleLanguage: TextLanguage = .chinese
-    @State private var bottomBubbleLanguage: TextLanguage = .english
+    /// 1.4-1: hoisted to ContentView — the swap is a user choice
+    /// that a tab switch would otherwise reset.
+    @Binding var topBubbleLanguage: TextLanguage
+    @Binding var bottomBubbleLanguage: TextLanguage
 
     private var latestTurn: FaceTurn? { turns.last }
 
@@ -296,8 +304,8 @@ struct FaceToFaceView: View {
     /// B3 (Apple round): single-person mode, Apple's structure —
     /// a custom top bar, an empty middle, then the two language
     /// bubbles (target right, source left) and the big teal mic at
-    /// the bottom, above the pill nav (the pill lives in the
-    /// TabView's bottom safe-area inset since D, so the mic sits
+    /// the bottom, above the pill nav (the pill lives in
+    /// ContentView's bottom safe-area inset since D, so the mic sits
     /// above it by construction). The old scrolling subtitle list
     /// and empty-state text are gone: the latest exchange lives in
     /// the bubbles. The pending-transcript row (Item 11, 自动翻译

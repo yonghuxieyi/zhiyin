@@ -13,23 +13,29 @@ struct TranslateView: View {
     @Query(sort: \GlossaryEntry.sourceTerm) private var glossaryEntries: [GlossaryEntry]
     @Query(sort: \VocabularyEntry.createdAt, order: .reverse) private var vocabEntries: [VocabularyEntry]
 
-    @State private var inputText = ""
+    // 1.4-1: hoisted to ContentView (manual tab switching rebuilds
+    // the page) — @Binding, passed down from there. The rest of
+    // this view is unchanged.
+    @Binding var inputText: String
     @FocusState private var inputFocused: Bool
-    @State private var direction: TranslationDirection = .auto
-    @State private var segments: [SegmentRow] = []
+    @Binding var direction: TranslationDirection
+    @Binding var segments: [SegmentRow]
     /// Item 2: the input text the shown segments were translated from.
     /// ✓ starts a translation when the input differs from it.
-    @State private var lastTranslatedInput = ""
-    @State private var isTranslating = false
+    @Binding var lastTranslatedInput: String
+    @Binding var isTranslating: Bool
     // S24: stored handle for the run — the 取消 button cancels it
     // (translatePartial rethrows CancellationError, so the run
     // actually stops; finished segments stay on screen).
-    @State private var translationTask: Task<Void, Never>?
+    @Binding var translationTask: Task<Void, Never>?
     @State private var errorMessage: String?
     @State private var fallbackUsed = false
     @State private var savedVocabIDs: Set<UUID> = []
     @State private var showingFavorites = false
-    @State private var showingSettings = false
+    // 1.4-1: hoisted to ContentView — the settings destination is
+    // part of this page's navigation stack, and the pill stays
+    // visible on it, so a tab switch could otherwise lose it.
+    @Binding var showingSettings: Bool
     /// Item 5: language-card toggles (Apple Translate style) — persisted
     /// in SettingsStore, same pattern as `translationTone` there.
     @State private var playTranslationEnabled = SettingsStore().playTranslation

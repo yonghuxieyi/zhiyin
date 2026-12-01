@@ -1,6 +1,7 @@
 import RunseCore
 import SwiftData
 import SwiftUI
+import UIKit
 
 /// Item 13 (UI redesign): the document page hides the floating pill
 /// nav (and its bottom inset) so the document gets the full screen.
@@ -15,30 +16,100 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var colorScheme
     private let settings = SettingsStore()
 
+    // 1.4-1: page state hoisted from the three pages (see the body
+    // comment) so switching tabs does not lose user-visible data.
+    // The pages themselves are unchanged apart from @State →
+    // @Binding on these properties.
+    // Translate page.
+    @State private var translateInputText = ""
+    @State private var translateDirection: TranslationDirection = .auto
+    @State private var translateSegments: [SegmentRow] = []
+    @State private var translateLastTranslatedInput = ""
+    @State private var translateIsTranslating = false
+    @State private var translateTranslationTask: Task<Void, Never>?
+    @State private var translateShowingSettings = false
+    // Camera page.
+    @StateObject private var cameraController = LiveCameraController()
+    @State private var cameraTranslation = ""
+    @State private var cameraLastTranslatedText = ""
+    @State private var cameraIsTranslating = false
+    @State private var cameraPendingText = ""
+    @State private var cameraDirection: TranslationDirection = .auto
+    @State private var cameraStillImage: UIImage?
+    // Conversation page.
+    @State private var conversationTurns: [FaceTurn] = []
+    @State private var conversationPendingTranscript: String?
+    @State private var conversationPendingSide: FaceSide?
+    @State private var conversationTopBubbleLanguage: TextLanguage = .chinese
+    @State private var conversationBottomBubbleLanguage: TextLanguage = .english
+    @State private var conversationIsWorking = false
+    @State private var conversationToggleTask: Task<Void, Never>?
+
     var body: some View {
-        // D1: the pill lives IN the TabView's bottom safe-area inset
-        // instead of floating over the pages in a ZStack — the inset
-        // height is then the pill's own real height, so every page
-        // lays out above the pill by construction and nothing can
-        // slide under it. The old shape (ZStack overlay + a fixed
-        // 76pt clear inset) was the root cause of the 1.1 overlap:
-        // the rendered pill is ~104pt tall (glass + shadow), so it
-        // ate ~28pt into the pages' bottom rows — the conversation
-        // mic's lower third and the "重播" button, and the camera
-        // shutter row. Item 13 (document page) still works: hiding
-        // the pill collapses the inset to zero and the document
-        // gets the full height.
-        TabView(selection: $selection) {
-            TranslateView()
-                .tag(Tab.translate)
-            LiveCameraView()
-                .tag(Tab.camera)
-            FaceToFaceView()
-                .tag(Tab.conversation)
+        // D1: the pill lives in the bottom safe-area inset instead
+        // of floating over the pages in a ZStack — the inset height
+        // is then the pill's own real height, so every page lays
+        // out above the pill by construction and nothing can slide
+        // under it. (The old shape, ZStack overlay + a fixed 76pt
+        // clear inset, was the root cause of the 1.1 overlap: the
+        // rendered pill is ~104pt tall, so it ate ~28pt into the
+        // pages' bottom rows — the conversation mic's lower third
+        // and the "重播" button, and the camera shutter row.)
+        //
+        // 1.4-1: the TabView is gone. iOS 26's floating tab bar
+        // glass kept leaking below the pill as a big empty capsule
+        // (1.2 screenshot, still there on the 1.3 device shots)
+        // and neither .toolbar(.hidden, for: .tabBar) nor
+        // .toolbarVisibility could hide it. Manual switching: only
+        // the selected page is in the hierarchy, so there is no
+        // tab bar at all to leak. The appear/disappear hooks
+        // (mic/camera/playback cleanup, pill hide/show) fire
+        // exactly as with TabView.
+        //
+        // 1.4-1 (state): manual switching rebuilds the page, so
+        // per-page @State would reset — TabView used to keep it.
+        // The user-visible data state is therefore hoisted above
+        // (see the @State block) and passed down as Bindings.
+        // Transient UI state (sheets, focus, error lines) and
+        // live session handles (dictation / ASR / TTS tasks, the
+        // camera session's start/stop) stay local — sessions
+        // still end on disappear, exactly as before. Item 13
+        // (document page) still works: hiding the pill collapses
+        // the inset to zero and the document gets the full height.
+        ZStack {
+            switch selection {
+            case .translate:
+                TranslateView(
+                    inputText: $translateInputText,
+                    direction: $translateDirection,
+                    segments: $translateSegments,
+                    lastTranslatedInput: $translateLastTranslatedInput,
+                    isTranslating: $translateIsTranslating,
+                    translationTask: $translateTranslationTask,
+                    showingSettings: $translateShowingSettings
+                )
+            case .camera:
+                LiveCameraView(
+                    camera: cameraController,
+                    translation: $cameraTranslation,
+                    lastTranslatedText: $cameraLastTranslatedText,
+                    isTranslating: $cameraIsTranslating,
+                    pendingText: $cameraPendingText,
+                    direction: $cameraDirection,
+                    stillImage: $cameraStillImage
+                )
+            case .conversation:
+                FaceToFaceView(
+                    turns: $conversationTurns,
+                    pendingTranscript: $conversationPendingTranscript,
+                    pendingSide: $conversationPendingSide,
+                    topBubbleLanguage: $conversationTopBubbleLanguage,
+                    bottomBubbleLanguage: $conversationBottomBubbleLanguage,
+                    isWorking: $conversationIsWorking,
+                    toggleTask: $conversationToggleTask
+                )
+            }
         }
-        .toolbar(.hidden, for: .tabBar)
-        // iOS 26: .toolbar(.hidden, for: .tabBar) alone leaves the floating tab bar glass visible as a big empty capsule below the pill; .toolbarVisibility is what actually hides it.
-        .toolbarVisibility(.hidden, for: .tabBar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Item 13: the document page hides the pill, so the
             // inset collapses with it and the document gets the

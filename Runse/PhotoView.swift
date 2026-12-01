@@ -25,6 +25,18 @@ struct PhotoView: View {
     @State private var translationTask: Task<Void, Never>?
     @State private var errorMessage: String?
     @State private var didCopy = false
+    // 1.4-1: the embedded live-camera page now takes its state as
+    // bindings (its @State was hoisted to its owner). This page
+    // owns an independent copy — the link below is a separate
+    // navigation context from the camera tab, so it must not
+    // share the tab's state.
+    @StateObject private var liveCamera = LiveCameraController()
+    @State private var liveCameraStillImage: UIImage?
+    @State private var liveCameraTranslation = ""
+    @State private var liveCameraLastTranslatedText = ""
+    @State private var liveCameraDirection: TranslationDirection = .auto
+    @State private var liveCameraIsTranslating = false
+    @State private var liveCameraPendingText = ""
 
     private let settings = SettingsStore()
     private let pipeline = TranslationPipeline()
@@ -52,7 +64,15 @@ struct PhotoView: View {
                         Label("拍照", systemImage: "camera")
                     }
                     NavigationLink("实时取景翻译") {
-                        LiveCameraView()
+                        LiveCameraView(
+                            camera: liveCamera,
+                            translation: $liveCameraTranslation,
+                            lastTranslatedText: $liveCameraLastTranslatedText,
+                            isTranslating: $liveCameraIsTranslating,
+                            pendingText: $liveCameraPendingText,
+                            direction: $liveCameraDirection,
+                            stillImage: $liveCameraStillImage
+                        )
                     }
                     if let pickedImage {
                         Image(uiImage: pickedImage)
