@@ -619,15 +619,25 @@ final class LiveCameraController: NSObject, ObservableObject {
 
     private func configureAndStart() {
         guard !session.isRunning else { return }
-        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
-              let input = try? AVCaptureDeviceInput(device: device),
-              session.canAddInput(input) else { return }
-        captureDevice = device
-        session.addInput(input)
-        let output = AVCaptureVideoDataOutput()
-        output.setSampleBufferDelegate(self, queue: sessionQueue)
-        guard session.canAddOutput(output) else { return }
-        session.addOutput(output)
+        // 1.6: this controller is a @StateObject shared by ContentView,
+        // so stop() only stops the session — the input/output stay
+        // attached. Re-adding a second input for the same camera makes
+        // canAddInput return false, and the old guard returned before
+        // startRunning, leaving the session stopped (white preview on
+        // second entry). Configure once, restart every time.
+        if session.inputs.isEmpty {
+            guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+                  let input = try? AVCaptureDeviceInput(device: device),
+                  session.canAddInput(input) else { return }
+            captureDevice = device
+            session.addInput(input)
+        }
+        if session.outputs.isEmpty {
+            let output = AVCaptureVideoDataOutput()
+            output.setSampleBufferDelegate(self, queue: sessionQueue)
+            guard session.canAddOutput(output) else { return }
+            session.addOutput(output)
+        }
         session.startRunning()
     }
 
